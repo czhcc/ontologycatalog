@@ -1,0 +1,342 @@
+<script setup lang="ts">
+import { computed, ref, onMounted, onUnmounted } from "vue";
+import {
+  ElButton,
+  ElConfigProvider,
+  ElDialog,
+  ElIcon,
+  ElInput,
+  ElMessage,
+  ElOption,
+  ElSelect,
+  ElTag,
+  ElTable,
+  ElTableColumn,
+  ElEmpty,
+} from "element-plus";
+import zhCn from "element-plus/es/locale/lang/zh-cn";
+import {
+  Box,
+  Connection,
+  Search,
+  Reading,
+  Setting,
+  Grid,
+  Coin,
+  Share,
+  Plus,
+  Promotion,
+  Clock,
+  Document,
+  Finished,
+  ArrowRight,
+  Select,
+} from "@element-plus/icons-vue";
+import { request } from "./api";
+import {
+  base,
+  busy,
+  dirty,
+  discover,
+  discard,
+  domains,
+  live,
+  load,
+  model,
+  navigate,
+  refresh,
+  replace,
+  revision,
+  save,
+  tab,
+  tables,
+  validate,
+} from "./workspace";
+import { normalize, type Snapshot, type Version, type Model } from "./model";
+import example from "./example.json";
+import ModelEditor from "./ModelEditor.vue";
+import Browse from "./Browse.vue";
+import CatalogPanel from "./CatalogPanel.vue";
+import Pages from "./Pages.vue";
+import Graph from "./Graph.vue";
+const nav = [
+  { title: "对象类型", icon: Box, group: "本体建模" },
+  { title: "关系类型", icon: Connection },
+  { title: "对象浏览", icon: Grid, group: "数据探索" },
+  { title: "源表目录", icon: Coin },
+  { title: "本体检索", icon: Search },
+  { title: "领域关系图", icon: Share },
+  { title: "知识页面", icon: Reading, group: "知识管理" },
+  { title: "领域设置", icon: Setting },
+];
+const modal = ref(""),
+  sample = ref(false),
+  domain = ref(""),
+  raw = ref(""),
+  versions = ref<Version[]>([]),
+  starting = ref(true);
+const counts = computed(() => [
+  model.value.objects.length,
+  model.value.links.length,
+]);
+async function start(demo = false) {
+  if (!(await discard())) return;
+  sample.value = demo;
+  domain.value = demo ? "hr" : "";
+  modal.value = "new";
+}
+function create() {
+  if (
+    !/^[a-z][a-z0-9_-]{0,62}$/.test(domain.value) ||
+    domains.value.some((d) => d.domain === domain.value)
+  )
+    return ElMessage.warning("标识不合法或领域已存在");
+  const m: Model = sample.value
+    ? normalize(structuredClone(example) as Model, !tables.value.length)
+    : { domain: "", objects: [], links: [] };
+  m.domain = domain.value;
+  replace(m, 0);
+  modal.value = "";
+}
+async function apply() {
+  const m: Model = JSON.parse(raw.value);
+  if (m.domain !== model.value.domain) throw Error("领域标识不一致");
+  await validate(m);
+  replace(m);
+  modal.value = "";
+}
+async function history() {
+  versions.value = await request<Version[]>(base.value + "/history");
+  modal.value = "history";
+}
+async function restore(r: number) {
+  if (!(await discard())) return;
+  const s = await request<Snapshot>(base.value + "?revision=" + r);
+  replace(s.model);
+  modal.value = "";
+  ElMessage.success("已载入历史版本 " + r);
+}
+async function check() {
+  await validate(model.value);
+  ElMessage.success("检查通过，字段、主键及关系映射均有效");
+}
+function leave(e: BeforeUnloadEvent) {
+  if (dirty.value) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+}
+onMounted(async () => {
+  window.addEventListener("beforeunload", leave);
+  try {
+    await Promise.all([refresh(), discover()]);
+    if (domains.value.length) await load(domains.value[0].domain);
+  } finally {
+    starting.value = false;
+  }
+});
+onUnmounted(() => window.removeEventListener("beforeunload", leave));
+</script>
+<template>
+  <ElConfigProvider :locale="zhCn">
+    <div class="workspace" :inert="busy">
+      <aside class="sidebar">
+        <div class="brand">
+          <svg
+            width="34"
+            height="34"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              d="M16 2 29 9.5v13L16 30 3 22.5v-13zM3 9.5l13 7.6 13-7.6M16 17v13"
+            />
+            <circle
+              v-for="(p, i) in [
+                [16, 17],
+                [3, 9.5],
+                [29, 9.5],
+                [16, 30],
+              ]"
+              :key="i"
+              :cx="p[0]"
+              :cy="p[1]"
+              r="2"
+              fill="currentColor"
+            /></svg
+          >Ontology Catalog
+        </div>
+        <div class="switcher">
+          <ElSelect
+            :model-value="model.domain || undefined"
+            placeholder="选择领域"
+            aria-label="切换领域"
+            @change="load"
+          >
+            <ElOption
+              v-for="d in domains"
+              :key="d.domain"
+              :value="d.domain"
+              :label="d.subtitle || d.domain"
+            /> </ElSelect
+          ><ElButton
+            :icon="Plus"
+            aria-label="新建领域"
+            title="新建领域"
+            @click="start()"
+          />
+        </div>
+        <nav>
+          <template v-for="(n, i) in nav" :key="n.title"
+            ><div v-if="n.group" class="group">{{ n.group }}</div>
+            <button
+              :disabled="!model.domain"
+              :class="{ active: model.domain && tab === i }"
+              @click="navigate(i)"
+            >
+              <ElIcon><component :is="n.icon" /></ElIcon>{{ n.title
+              }}<span v-if="i < 2">{{ counts[i] }}</span>
+            </button></template
+          >
+        </nav>
+        <div class="connection">
+          <i :class="{ online: tables.length }" />{{
+            tables.length
+              ? "PostgreSQL · " + tables.length + " 张表"
+              : "逻辑建模 · 未连接业务表"
+          }}
+        </div>
+      </aside>
+      <main>
+        <header class="row">
+          <span>工作台</span><ElIcon><ArrowRight /></ElIcon
+          ><strong
+            :title="model.iconName"
+            :style="{ color: model.iconColor }"
+            >{{ model.domain || "本体建模" }}</strong
+          >
+          <template v-if="model.domain">
+            <small>{{ dirty ? "未保存 · " : "" }}编辑 v{{ revision }}</small>
+            <ElTag :type="live ? 'success' : 'info'" round>{{
+              live ? "在线 v" + live : "未发布"
+            }}</ElTag>
+            <div class="row push actions">
+              <ElButton
+                text
+                :icon="Clock"
+                :disabled="!revision"
+                @click="history"
+                >版本记录</ElButton
+              >
+              <ElButton
+                text
+                :icon="Document"
+                @click="
+                  raw = JSON.stringify(model, null, 2);
+                  modal = 'json';
+                "
+                >模型 JSON</ElButton
+              >
+              <ElButton :icon="Finished" @click="check">检查映射</ElButton
+              ><ElButton @click="save(false)">保存草稿</ElButton
+              ><ElButton type="primary" :icon="Promotion" @click="save(true)"
+                >发布</ElButton
+              >
+            </div>
+          </template>
+        </header>
+        <div class="page" v-if="model.domain" :key="model.domain">
+          <div class="row page-title">
+            <h1>{{ nav[tab].title }}</h1>
+            <small v-if="tab < 2">共 {{ counts[tab] }} 项</small
+            ><small v-if="tab === 2 || tab === 5">{{
+              live ? "已发布 v" + live : "尚未发布"
+            }}</small>
+            <div id="tools" class="row push"></div>
+          </div>
+          <ModelEditor v-if="tab < 2" :key="tab" />
+          <ElEmpty
+            v-else-if="!live && (tab === 2 || tab === 5)"
+            description="请先发布模型"
+          />
+          <Browse v-else-if="tab === 2" :key="'browse' + live" />
+          <Graph v-else-if="tab === 5" :key="'graph' + live" />
+          <Pages v-else-if="tab === 6" :key="'pages' + !!revision" />
+          <CatalogPanel v-else :key="'catalog' + tab" />
+        </div>
+        <div class="welcome" v-else-if="!starting">
+          <ElIcon :size="50"><Share /></ElIcon>
+          <h1>创建业务领域和本体</h1>
+          <p>先定义对象与关系，绑定 PostgreSQL 表后即可浏览真实业务数据。</p>
+          <ElButton type="primary" :icon="Plus" @click="start()"
+            >新建领域</ElButton
+          ><ElButton @click="start(true)">载入人员示例</ElButton>
+        </div>
+      </main>
+    </div>
+    <ElDialog
+      :model-value="!!modal"
+      @close="modal = ''"
+      :width="modal === 'new' ? 460 : 760"
+      :title="
+        modal === 'new'
+          ? sample
+            ? '载入人员示例'
+            : '新建业务领域'
+          : modal === 'json'
+            ? '模型 JSON'
+            : '版本记录'
+      "
+    >
+      <template v-if="modal === 'new'"
+        ><p>标识以小写字母开头，可含数字、短横线和下划线，创建后不可修改。</p>
+        <ElInput
+          id="newId"
+          v-model.trim="domain"
+          placeholder="例如 hr"
+          @keyup.enter="create"
+      /></template>
+      <template v-if="modal === 'json'"
+        ><p>可复制配置或粘贴新模型，领域标识须与当前领域一致。</p>
+        <ElInput
+          class="code"
+          v-model="raw"
+          type="textarea"
+          :rows="18"
+          spellcheck="false"
+      /></template>
+      <template v-if="modal === 'history'"
+        ><p>载入旧版本仅替换编辑区，重新发布后生效。</p>
+        <ElTable :data="versions"
+          ><ElTableColumn prop="revision" label="版本" /><ElTableColumn
+            label="状态"
+            ><template #default="{ row }">{{
+              row.published ? "已发布" : "草稿"
+            }}</template></ElTableColumn
+          ><ElTableColumn label="保存时间" width="220"
+            ><template #default="{ row }">{{
+              new Date(row.created_at).toLocaleString()
+            }}</template></ElTableColumn
+          ><ElTableColumn
+            ><template #default="{ row }"
+              ><ElButton link type="primary" @click="restore(row.revision)"
+                >载入</ElButton
+              ></template
+            ></ElTableColumn
+          ></ElTable
+        ></template
+      >
+      <template #footer v-if="modal !== 'history'"
+        ><ElButton @click="modal = ''">取消</ElButton
+        ><ElButton
+          type="primary"
+          :icon="Select"
+          @click="modal === 'new' ? create() : apply()"
+          >{{ modal === "new" ? "开始建模" : "应用到编辑区" }}</ElButton
+        ></template
+      >
+    </ElDialog>
+  </ElConfigProvider>
+</template>

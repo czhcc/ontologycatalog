@@ -32,9 +32,9 @@ export const RELATIONSHIP_RELATION_CATEGORIES = [
 // A CLASS page's grounding to a table.
 
 export function fitView(
-  bounds,
-  viewport,
-  leftReserved,
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  viewport: { width: number; height: number },
+  leftReserved: { width: number },
   rightReserved = { width: 0 },
 ) {
   const pad = 12;
@@ -61,18 +61,18 @@ const MARGIN = 24;
 export const LABEL_CHARS = 28;
 
 // Nodes grow with their degree, capped so hubs stay drawable.
-export function nodeRadius(degree) {
+export function nodeRadius(degree: number) {
   return Math.min(10 + 4 * Math.sqrt(degree), MAX_RADIUS);
 }
 
 // fitLabel cuts a display name for the canvas: at most LABEL_CHARS characters
 // with an ellipsis.
-export function fitLabel(name, type = "page") {
+export function fitLabel(name: string, type = "page") {
   const limit = type === "table" ? 32 : LABEL_CHARS;
   return name.length > limit ? `${name.slice(0, limit - 1)}…` : name;
 }
 
-export function placeRing(ring, innerClearance) {
+export function placeRing(ring: { r: number }[], innerClearance: number) {
   const n = ring.length;
   if (n === 0) return { radius: 0, angles: [] };
   const arcs = ring.map(({ r }) => 2 * r + GAP);
@@ -103,7 +103,11 @@ export function placeRing(ring, innerClearance) {
   return { radius, angles };
 }
 
-export function clientToView(m, x, y) {
+export function clientToView(
+  m: DOMMatrixReadOnly | null,
+  x: number,
+  y: number,
+) {
   if (!m) return { x: 0, y: 0 };
   const det = m.a * m.d - m.b * m.c;
   if (!det) return { x: 0, y: 0 };
@@ -118,7 +122,7 @@ export function clientToView(m, x, y) {
 
 // ctmScale is the viewBox-to-screen zoom factor of a screen CTM; a pan delta
 // in screen pixels divides by it to move the right distance in viewBox units.
-export function ctmScale(m) {
+export function ctmScale(m: DOMMatrixReadOnly | null) {
   if (!m) return 1;
   const det = Math.abs(m.a * m.d - m.b * m.c);
   return det ? Math.sqrt(det) : 1;

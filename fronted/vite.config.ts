@@ -1,3 +1,4 @@
+import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv } from "vite";
 
 export default defineConfig(({ mode }) => {
@@ -10,11 +11,12 @@ export default defineConfig(({ mode }) => {
     host: "127.0.0.1",
     strictPort: true,
     proxy: {
-      "/api": { target: OC_API_TARGET, changeOrigin: true },
+      "^/api/": { target: OC_API_TARGET, changeOrigin: true },
     },
   };
 
   return {
+    plugins: [vue()],
     root: "src",
     envDir: "..",
     server: { ...server, port: 5173 },

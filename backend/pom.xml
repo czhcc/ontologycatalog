@@ -12,6 +12,7 @@
   <description>Unity Catalog typed pages with live PostgreSQL object and link mappings</description>
   <properties>
     <java.version>21</java.version>
+    <skipFrontend>false</skipFrontend>
   </properties>
   <dependencies>
     <dependency>
@@ -58,12 +59,47 @@
         <filtering>false</filtering>
       </resource>
       <resource>
+        <directory>${project.basedir}/../fronted/dist</directory>
+        <targetPath>static</targetPath>
+        <filtering>false</filtering>
+      </resource>
+      <!-- Keep the standalone sample URL available to API clients and export tests. -->
+      <resource>
         <directory>${project.basedir}/../fronted/src</directory>
+        <includes><include>example.json</include></includes>
         <targetPath>static</targetPath>
         <filtering>false</filtering>
       </resource>
     </resources>
     <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <configuration>
+          <workingDirectory>${project.basedir}/../fronted</workingDirectory>
+          <executable>pnpm</executable>
+          <skip>${skipFrontend}</skip>
+        </configuration>
+        <executions>
+          <execution>
+            <id>install-frontend</id>
+            <phase>initialize</phase>
+            <goals><goal>exec</goal></goals>
+            <configuration>
+              <arguments><argument>install</argument><argument>--frozen-lockfile</argument></arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>build-frontend</id>
+            <phase>generate-resources</phase>
+            <goals><goal>exec</goal></goals>
+            <configuration>
+              <arguments><argument>build</argument></arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

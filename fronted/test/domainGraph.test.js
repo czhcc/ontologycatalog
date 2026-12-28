@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDomainGraph, neighborhood } from "../src/domainGraph.js";
+import { buildDomainGraph, neighborhood } from "../src/domainGraph.ts";
 
 const model = JSON.parse(
   readFileSync(new URL("../src/example.json", import.meta.url), "utf8"),
@@ -80,7 +80,7 @@ test("logical models, knowledge and external references need no table", () => {
 
 test("ring layout, fit and inverse transforms stay finite", async () => {
   const { placeRing, fitView, clientToView } = await import(
-    "../src/ucLayout.js"
+    "../src/ucLayout.ts"
   );
   const ring = placeRing([{ r: 20 }, { r: 10 }, { r: 20 }], 42);
   assert.equal(ring.angles.length, 3);

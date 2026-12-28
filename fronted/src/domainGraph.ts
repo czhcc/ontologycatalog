@@ -1,32 +1,93 @@
 // Adapted from Unity Catalog ui-new/web/src/lib/domainGraph.ts (Apache-2.0).
 // The published snapshot replaces protobuf pages. Keep each relationship as a
 // directed edge even when its endpoint pair is shared with another relationship.
-export function buildDomainGraph(model, pages = [], targets = [], assets = []) {
-  const nodes = [],
-    edges = [];
+import type {
+  Model,
+  Edition,
+  Target,
+  Asset,
+  Link,
+  ObjectType,
+  Property,
+  Notes,
+  Source,
+} from "./model.ts";
+export type NodeType =
+  | "domain"
+  | "class"
+  | "table"
+  | "property"
+  | "external"
+  | "article"
+  | "relationship"
+  | "url";
+export interface NodeData extends Partial<ObjectType>, Partial<Link> {
+  description?: string;
+  notes?: Notes;
+}
+export interface GraphNode {
+  id: string;
+  ref: string;
+  name: string;
+  type: NodeType;
+  degree: number;
+  data: NodeData;
+}
+export interface Edge {
+  from: string;
+  to: string;
+  type: string;
+  id?: string;
+  label?: string;
+  relationship?: Link;
+}
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: Edge[];
+  unavailableRelationships: number;
+}
+export function buildDomainGraph(
+  model: Model,
+  pages: Edition[] = [],
+  targets: Target[] = [],
+  assets: Asset[] = [],
+): GraphData {
+  const nodes: GraphNode[] = [],
+    edges: Edge[] = [];
   const domainNodeId = "domain:" + model.domain;
-  const classes = new Map(),
-    tableIds = new Map(),
+  const classes = new Map<string, string>(),
+    tableIds = new Map<string, string>(),
     seen = new Set();
-  const addNode = (type, ref, name, data) => {
+  const addNode = (
+    type: NodeType,
+    ref: string,
+    name: string,
+    data: NodeData = {},
+  ) => {
     const id = type + ":" + ref;
     nodes.push({ id, type, ref, name, data, degree: 0 });
     return id;
   };
   addNode("domain", model.domain, model.domain, model);
-  const addTypedEdge = (type, from, to, label) => {
+  const addTypedEdge = (
+    type: string,
+    from: string,
+    to: string,
+    label?: string,
+  ) => {
+    if (!from || !to) return;
     const id = JSON.stringify([type, from, to, label]);
     if (seen.has(id)) return;
     seen.add(id);
     edges.push({ type, from, to, id, label });
   };
-  function table(name) {
+  function table(name: string) {
     if (!tableIds.has(name)) {
       const target = addNode("table", name, name);
       tableIds.set(name, target);
       addTypedEdge("membership", domainNodeId, target, "");
     }
-    return tableIds.get(name);
+    return tableIds.get(name)!;
   }
   for (const o of model.objects) {
     const id = addNode("class", o.name, o.label, o);
@@ -68,7 +129,7 @@ export function buildDomainGraph(model, pages = [], targets = [], assets = []) {
     if (relationships.has(link.name)) continue;
     relationships.add(link.name);
     if (link.method === "JOIN_TABLE") {
-      const join = table(link.table);
+      const join = table(link.table!);
       addTypedEdge("mapping", from, join, link.sourceColumn);
       addTypedEdge("mapping", to, join, link.targetColumn);
     }
@@ -79,20 +140,22 @@ export function buildDomainGraph(model, pages = [], targets = [], assets = []) {
   const byUuid = new Map(
     nodes.filter((n) => n.data?.id).map((n) => [n.data.id, n.id]),
   );
-  const definitions = nodes.filter((n) => n.data?.notes);
+  const definitions: { id: string; data: NodeData }[] = nodes.filter(
+    (n) => n.data?.notes,
+  );
   for (const link of model.links) {
     if (!link.id) continue;
     const id = "relationship:" + link.id;
     byUuid.set(link.id, id);
     definitions.push({ id, data: link });
   }
-  function ensure(id) {
+  function ensure(id: string) {
     if (!id || nodes.some((n) => n.id === id)) return;
     const link = model.links.find((l) => id === "relationship:" + l.id);
     if (link) {
-      addNode("relationship", link.id, link.label, link);
-      addTypedEdge("endpoint", classes.get(link.from), id, "源");
-      addTypedEdge("endpoint", id, classes.get(link.to), "目标");
+      addNode("relationship", link.id!, link.label, link);
+      addTypedEdge("endpoint", classes.get(link.from)!, id, "源");
+      addTypedEdge("endpoint", id, classes.get(link.to)!, "目标");
     }
   }
   for (const n of definitions)
@@ -125,22 +188,22 @@ export function buildDomainGraph(model, pages = [], targets = [], assets = []) {
   return { nodes, edges, unavailableRelationships };
 }
 
-export function neighborhood(graph, focus) {
+export function neighborhood(graph: GraphData, focus: GraphNode) {
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
   const neighbors = [];
-  const properties = [],
-    sources = [];
+  const properties: Property[] = [],
+    sources: Source[] = [];
   for (const edge of graph.edges) {
     if (edge.type === "property" && edge.to === focus.id)
-      properties.push(nodes.get(edge.from).data);
+      properties.push(nodes.get(edge.from)!.data as Property);
     if (
       edge.type === "mapping" &&
       edge.from === focus.id &&
-      focus.data.sources.some(
-        (s) => s.table === nodes.get(edge.to).ref && s.column === edge.label,
+      focus.data.sources?.some(
+        (s) => s.table === nodes.get(edge.to)!.ref && s.column === edge.label,
       )
     )
-      sources.push({ table: nodes.get(edge.to).ref, column: edge.label });
+      sources.push({ table: nodes.get(edge.to)!.ref, column: edge.label! });
     if (
       edge.type !== "relationship" ||
       (edge.from !== focus.id && edge.to !== focus.id)
@@ -149,8 +212,8 @@ export function neighborhood(graph, focus) {
     const reverse = edge.from !== focus.id;
     neighbors.push({
       reverse,
-      link: edge.relationship,
-      peer: nodes.get(reverse ? edge.from : edge.to),
+      link: edge.relationship!,
+      peer: nodes.get(reverse ? edge.from : edge.to)!,
     });
   }
   return { neighbors, properties, sources };

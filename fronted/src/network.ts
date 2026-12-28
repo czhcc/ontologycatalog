@@ -6,9 +6,22 @@ import {
   placeRing,
   nodeRadius,
   fitLabel,
-} from "./ucLayout.js";
-import { categories } from "./knowledge.js";
-const labels = {
+} from "./ucLayout.ts";
+import { categories } from "./model.ts";
+import type { GraphNode, Edge, GraphData } from "./domainGraph";
+import type { Link } from "./model";
+type Point = { x: number; y: number };
+export const relationNode = (l: Link): GraphNode => ({
+  type: "relationship",
+  name: l.label,
+  ref: l.name,
+  data: l,
+  degree: 0,
+  id: "relationship:" + l.id,
+});
+export const edgeText = (e: Edge) =>
+  e.relationship?.label || categories[e.label || ""] || e.label || "归属";
+export const labels = {
   class: "对象",
   domain: "领域",
   table: "业务表",
@@ -18,7 +31,7 @@ const labels = {
   url: "网址",
   relationship: "关系",
 };
-const colors = {
+export const colors = {
   class: "#167c72",
   domain: "#192e47",
   table: "#4071b4",
@@ -28,15 +41,20 @@ const colors = {
   url: "#936438",
   relationship: "#7053ae",
 };
-function svg(tag, attributes, text) {
+function svg<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attributes: Record<string, number | string>,
+  text?: string,
+) {
   const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attributes))
+    el.setAttribute(k, String(v));
   if (text != null) el.textContent = text;
   return el;
 }
 
-export function layout(nodes) {
-  const positions = new Map();
+export function layout(nodes: GraphNode[]) {
+  const positions = new Map<string, Point>();
   const center = nodes.find((n) => n.type === "domain");
   if (center) positions.set(center.id, { x: 0, y: 0 });
   const core = nodes.filter((n) => n.type === "class");
@@ -63,16 +81,14 @@ export function layout(nodes) {
   }
   return positions;
 }
-export function drawNetwork(host, graph, edit) {
-  host.innerHTML = `<div class="row map-tools"><label><input type="checkbox" checked id="showTables"> 业务表</label>
- <label><input type="checkbox" id="showProperties"> 属性</label>
- <label><input type="checkbox" id="showDomain"> 领域归属</label>
- <label><input type="checkbox" checked id="showKnowledge"> 知识与引用</label>
- <div class="push row"><button id="zoomOut" aria-label="缩小">−</button><span id="scale"></span><button id="zoomIn" aria-label="放大">＋</button><button id="fit">适应画布</button></div></div>
- <div class="netShell"><div class="mapStage"><svg id="scene" tabindex="0" role="group" aria-label="领域全图，方向键平移，加减号缩放，0 复位"></svg><div class="mapLegend"></div></div><div class="inspector"></div></div>`;
-  const find = (s) => host.querySelector(s),
-    scene = find("#scene"),
-    panel = find(".inspector");
+export function drawNetwork(
+  scene: SVGSVGElement,
+  graph: GraphData,
+  nodes: GraphNode[],
+  details: (n: GraphNode) => void,
+  onScale: (n: number) => void,
+) {
+  scene.replaceChildren();
   const viewport = { width: 940, height: 600 };
   scene.setAttribute("viewBox", "0 0 940 600");
   const g = svg("g", {});
@@ -87,29 +103,31 @@ export function drawNetwork(host, graph, edit) {
   });
   marker.append(svg("path", { d: "M0,0 L10,5 L0,10Z", fill: "#558b9a" }));
   scene.append(marker, g);
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  let view, bounds, drag;
+
+  let view: ReturnType<typeof fitView>,
+    bounds: Parameters<typeof fitView>[0],
+    drag: Point | null;
   const center = { x: 470, y: 300 };
   function paint() {
     g.setAttribute(
       "transform",
       `translate(${view.x} ${view.y}) scale(${view.scale})`,
     );
-    find("#scale").textContent = Math.round(view.scale * 100) + "%";
+    onScale(Math.round(view.scale * 100));
   }
   function fit() {
     view = fitView(bounds, viewport, { width: 0 });
     paint();
   }
-  function zoom(factor, point = center) {
+  function zoom(factor: number, point = center) {
     const scale = Math.min(7, Math.max(0.025, view.scale * factor));
-    for (const axis of ["x", "y"])
+    for (const axis of ["x", "y"] as const)
       view[axis] =
         point[axis] - ((point[axis] - view[axis]) * scale) / view.scale;
     view.scale = scale;
     paint();
   }
-  function at(e) {
+  function at(e: MouseEvent) {
     return clientToView(scene.getScreenCTM(), e.clientX, e.clientY);
   }
   scene.onwheel = (e) => {
@@ -117,7 +135,7 @@ export function drawNetwork(host, graph, edit) {
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, at(e));
   };
   scene.onpointerdown = (e) => {
-    if (e.target.closest("[data-interactive]")) return;
+    if ((e.target as Element).closest("[data-interactive]")) return;
     drag = at(e);
     scene.setPointerCapture(e.pointerId);
   };
@@ -137,124 +155,33 @@ export function drawNetwork(host, graph, edit) {
     if (e.key === "0") fit();
     else if ("+-=".includes(e.key)) zoom(e.key === "-" ? 0.8 : 1.25);
     else if (e.key.startsWith("Arrow")) {
-      view.x += { ArrowLeft: 30, ArrowRight: -30 }[e.key] || 0;
-      view.y += { ArrowUp: 30, ArrowDown: -30 }[e.key] || 0;
+      view.x +=
+        (e.key === "ArrowLeft" ? 30 : e.key === "ArrowRight" ? -30 : 0) || 0;
+      view.y +=
+        (e.key === "ArrowUp" ? 30 : e.key === "ArrowDown" ? -30 : 0) || 0;
       paint();
     } else return;
     e.preventDefault();
   };
-  find("#zoomIn").onclick = () => zoom(1.25);
-  find("#zoomOut").onclick = () => zoom(0.8);
-  find("#fit").onclick = fit;
-  function element(tag, text, css) {
-    const el = document.createElement(tag);
-    el.textContent = text;
-    el.className = css || "";
-    panel.append(el);
-    return el;
-  }
-  const edgeText = (e) =>
-    e.relationship?.label || categories[e.label] || e.label || "归属";
-  function details(n) {
-    panel.replaceChildren();
-    const data = n.data || {};
-    element("span", labels[n.type], "badge");
-    element("h2", n.name);
-    element("code", data.name || n.ref);
-    if (data.notes?.description || data.description)
-      element("p", data.notes?.description || data.description);
-    if (data.notes?.synonyms?.length)
-      element("small", data.notes.synonyms.join(" · "));
-    if (data.notes?.body) element("p", data.notes.body);
-    if (data.id) element("small", data.id, "identity");
-    if (n.type === "relationship") {
-      element("p", data.from + " → " + data.to);
-      element(
-        "small",
-        [
-          data.cardinality,
-          data.method,
-          data.table || data.foreignProperty || data.backing,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      );
-    }
-    if (n.type === "class") {
-      element("h3", "属性与来源");
-      for (const s of data.sources)
-        element("small", data.key + " ← " + s.table + "." + s.column);
-      for (const p of data.properties)
-        element(
-          "small",
-          p.label + " · " + (p.table ? p.table + "." + p.column : p.type),
-        );
-    }
-    if (
-      ["class", "property", "relationship", "table", "article"].includes(n.type)
-    ) {
-      const button = element(
-        "button",
-        n.type === "table"
-          ? "查看资产"
-          : n.type === "article"
-            ? "查看知识页"
-            : "编辑" + labels[n.type],
-        "primary",
-      );
-      button.onclick = () => edit(n);
-    }
-    const incident = graph.edges.filter(
-      (e) =>
-        (e.from === n.id || e.to === n.id) &&
-        !["property", "membership", "contains", "mapping"].includes(e.type),
-    );
-    if (incident.length) element("h3", "关联");
-    for (const e of incident) {
-      const other = byId.get(e.from === n.id ? e.to : e.from);
-      if (!other) continue;
-      element(
-        "button",
-        edgeText(e) + (e.from === n.id ? " → " : " ← ") + other.name,
-        "inspect-link",
-      ).onclick = () =>
-        e.relationship
-          ? details({
-              type: "relationship",
-              data: e.relationship,
-              name: e.relationship.label,
-            })
-          : details(other);
-    }
-  }
-  function interactive(el, n) {
+  function interactive(el: SVGElement, n: GraphNode) {
     el.setAttribute("data-interactive", "");
     el.setAttribute("tabindex", "0");
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", labels[n.type] + " " + n.name);
-    el.onclick = () => {
+    const choose = () => {
       g.querySelector(".chosen")?.classList.remove("chosen");
       el.classList.add("chosen");
       details(n);
     };
+    el.onclick = choose;
     el.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        el.onclick();
+        choose();
       }
     };
   }
   function draw() {
-    const nodes = graph.nodes.filter(
-      (n) =>
-        ({
-          table: find("#showTables").checked,
-          property: find("#showProperties").checked,
-          domain: find("#showDomain").checked,
-          class: true,
-        })[n.type] ?? find("#showKnowledge").checked,
-    );
-    if (!nodes.length) nodes.push(graph.nodes[0]);
     const pos = layout(nodes);
     g.replaceChildren();
     const xs = Array.from(pos.values(), (p) => p.x),
@@ -265,16 +192,16 @@ export function drawNetwork(host, graph, edit) {
       minY: Math.min(...ys) - 52,
       maxY: Math.max(...ys) + 64,
     };
-    const pairs = new Map();
+    const pairs = new Map<string, Edge[]>();
     for (const e of graph.edges) {
       if (!pos.has(e.from) || !pos.has(e.to)) continue;
       const key = JSON.stringify([e.from, e.to].sort());
       if (!pairs.has(key)) pairs.set(key, []);
-      pairs.get(key).push(e);
+      pairs.get(key)!.push(e);
     }
-    const captions = [];
+    const captions: SVGGElement[] = [];
     const boxes = [...pos.values()].map((p) => ({ ...p, w: 144, h: 56 }));
-    const available = (p, w) =>
+    const available = (p: Point, w: number) =>
       boxes.every(
         (b) =>
           Math.abs(p.x - b.x) > (w + b.w) / 2 + 3 ||
@@ -282,8 +209,8 @@ export function drawNetwork(host, graph, edit) {
       );
     for (const group of pairs.values())
       group.forEach((e, i) => {
-        const a = pos.get(e.from),
-          b = pos.get(e.to),
+        const a = pos.get(e.from)!,
+          b = pos.get(e.to)!,
           len = Math.hypot(a.x - b.x, a.y - b.y);
         const dx = (b.x - a.x) / (len || 1),
           dy = (b.y - a.y) / (len || 1);
@@ -291,7 +218,7 @@ export function drawNetwork(host, graph, edit) {
           (i - (group.length - 1) / 2) * 88 * (e.from < e.to ? 1 : -1);
         const cx = (a.x + b.x) / 2 - dy * offset,
           cy = (a.y + b.y) / 2 + dx * offset;
-        const end = (p, x, y) => {
+        const end = (p: Point, x: number, y: number) => {
           const t = Math.max(Math.abs(x) / 72, Math.abs(y) / 28, 0.01);
           return [p.x + x / t, p.y + y / t].join(" ");
         };
@@ -345,20 +272,18 @@ export function drawNetwork(host, graph, edit) {
             ),
           );
           if (e.relationship)
-            interactive(caption, {
-              type: "relationship",
-              data: e.relationship,
-              name: e.relationship.label,
-            });
+            interactive(caption, relationNode(e.relationship));
           captions.push(caption);
         }
       });
     g.append(...captions);
     for (const n of nodes) {
-      const { x, y } = pos.get(n.id),
+      const { x, y } = pos.get(n.id)!,
         color = colors[n.type];
       const el = svg("g", { transform: `translate(${x} ${y})` });
       const title = fitLabel(n.name, n.type);
+      const ascii = /^[ -~]+$/.test(title);
+      const limit = ascii ? 16 : 9;
       el.append(
         svg("title", {}, n.name),
         svg("rect", {
@@ -378,9 +303,9 @@ export function drawNetwork(host, graph, edit) {
             "text-anchor": "middle",
             fill: n.type === "class" ? "white" : color,
             "font-weight": 650,
-            "font-size": 16,
+            "font-size": ascii && title.length > 12 ? 14 : 16,
           },
-          title.length > 12 ? title.slice(0, 11) + "…" : title,
+          title.length > limit ? title.slice(0, limit - 1) + "…" : title,
         ),
         svg(
           "text",
@@ -396,17 +321,9 @@ export function drawNetwork(host, graph, edit) {
       interactive(el, n);
       g.append(el);
     }
-    const legend = find(".mapLegend");
-    legend.replaceChildren();
-    for (const type of new Set(nodes.map((n) => n.type))) {
-      const tag = document.createElement("span");
-      tag.style.color = colors[type];
-      tag.textContent = "● " + labels[type];
-      legend.append(tag);
-    }
     fit();
     details(nodes.find((n) => n.type === "class") || nodes[0]);
   }
-  host.querySelectorAll("input").forEach((i) => (i.onchange = draw));
   draw();
+  return { fit, zoom };
 }

@@ -1,17 +1,19 @@
 # Ontology Catalog
 
-先定义领域、对象、属性、关系和知识页面，再按需绑定 PostgreSQL 业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
+先定义领域、对象、属性、关系和知识页面，再按需绑定 PostgreSQL 业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
 本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。当前实现面向单管理员的本地建模和查询，**尚无登录、用户授权或行列级权限管理。请保持监听回环地址，仅接入允许该管理员读取的数据。**
 
 ## 快速启动
 
-在仓库根目录使用 JDK 21 和 Maven 3.9 执行以下命令。
+构建机需准备 JDK 21、Maven 3.9、Node.js 22.13 及以上版本（推荐 24）和 pnpm 11.25.0。确保 Maven 所在环境可从 PATH 调用 `pnpm`，IDE 启动 Maven 时也需能找到该命令。首次构建会下载依赖。在仓库根目录执行以下命令。
 
 ```sh
 mvn clean verify
 java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 ```
+
+如果已有构建好的 JAR，运行环境只需 Java 21，直接执行上面的第二条命令即可。
 
 打开[本体工作台](http://127.0.0.1:8080/)，选择「载入人员示例」和「开始建模」。未配置业务源时，示例只载入逻辑定义。发布后可查看领域关系图、创建知识页面、检索同义词和导出 Turtle。要演示实例查询，请使用下方的 [PostgreSQL 演示库](#本地演示)。
 
@@ -27,7 +29,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 ## 前端独立开发
 
-先按[快速启动](#快速启动)运行后端，保留该终端。准备 Node.js 22.13 或更高版本（推荐 Node.js 24），使用 [package.json](fronted/package.json) 指定的 pnpm 11.25.0。在仓库根目录打开第二个终端。
+先按[快速启动](#快速启动)运行后端。也可在仓库根目录执行 `mvn -f backend/pom.xml -DskipFrontend=true spring-boot:run`，仅启动开发用后端并跳过前端构建。保留该终端，在仓库根目录打开第二个终端，使用 [package.json](fronted/package.json) 指定的 pnpm 版本。
 
 ```sh
 cd fronted
@@ -40,8 +42,9 @@ pnpm dev
 | 命令（在 `fronted` 目录执行） | 用途 |
 | --- | --- |
 | `pnpm add <包名>` 或 `pnpm add -D <包名>` | 添加运行或开发依赖，提交时保留 `package.json` 与 `pnpm-lock.yaml` 的变更 |
-| `pnpm test` | 运行前端测试 |
-| `pnpm build` | 生成静态站点到 `fronted/dist/`，包含人员示例数据 |
+| `pnpm typecheck` | 通过 vue-tsc 严格检查 TypeScript 和 Vue 模板 |
+| `pnpm test` | 验证图谱、类型与关系改名联动、映射转换、UUID 和大整数主键处理 |
+| `pnpm build` | 先执行类型检查，再生成静态站点到 `fronted/dist/`，包含人员示例数据 |
 | `pnpm preview` | 在 [4173 端口](http://127.0.0.1:4173/) 预览最近一次构建 |
 
 独立部署时将 `dist/` 的内容发布到站点根目录，并配置 Web 服务器将 `/api` 原路径转发到后端。开发和预览代理只在 Vite 运行时生效。
@@ -58,7 +61,7 @@ pnpm dev
 
 ## 工作台截图
 
-以下画面来自本地演示库的 `hr` 领域。可先看[启动步骤](#本地演示)，也可以直接查看[完整映射定义](fronted/src/example.json)。
+以下画面来自 Vue 3 工作台与真实 PostgreSQL 演示库的 `hr` 领域。左侧导航切换工作区，顶部操作栏用于检查映射、保存草稿、发布模型与恢复历史版本。可先看[启动步骤](#本地演示)，也可以直接查看[完整映射定义](fronted/src/example.json)。
 
 ### 领域关系图
 
@@ -72,7 +75,7 @@ pnpm dev
 
 ### 领域、知识页面和资产归属
 
-在领域设置中指定标签键 `hr`，再到资产页面给同名 Schema 添加该键。该 Schema 下的表会显示继承的领域归属。
+在「领域设置」中指定标签键 `hr`，点击顶部「发布」，再到「源表目录」给同名 Schema 添加该键。该 Schema 下的表会显示继承的领域归属。
 
 ![人力资源领域的显示设置与标签键](docs/screenshots/domain-settings.png)
 
@@ -109,16 +112,25 @@ pnpm dev
 | 路径 | 内容 |
 | --- | --- |
 | [backend](backend/) | Spring Boot 服务、REST 接口、PostgreSQL 映射、Flyway 迁移及 Java 测试 |
-| [fronted/src](fronted/src/) | 工作台页面、样式、JavaScript 模块和示例模型 |
-| [fronted/test](fronted/test/) | 领域图构建和关系方向测试 |
+| [fronted/src](fronted/src/) | Vue 单文件组件、TypeScript 模块、样式和示例模型 |
+| [fronted/test](fronted/test/) | 模型编辑、API 响应解析与领域图测试 |
 | [demo](demo/) | PostgreSQL 初始化脚本和 HTTP 集成测试 |
 | [docs/screenshots](docs/screenshots/) | README 使用的工作台实机截图 |
 
-根目录 [pom.xml](pom.xml) 统一管理 Spring Boot 版本并聚合后端模块。[backend/pom.xml](backend/pom.xml) 默认将 `fronted/src` 复制到 JAR 的 `static` 目录，保留无需 Node.js 的单 JAR 构建方式。该模式直接运行浏览器原生 ES 模块，不会自动使用 Vite 的 `dist` 产物。
+根目录 [pom.xml](pom.xml) 管理 Spring Boot 版本并聚合后端模块。[backend/pom.xml](backend/pom.xml) 在资源复制前执行 `pnpm install --frozen-lockfile` 和 `pnpm build`，将 `fronted/dist` 打包到 JAR 的 `static` 目录，同时保留独立的 [example.json](fronted/src/example.json) 示例下载地址 `/example.json`。生产打包请使用 `mvn clean verify`，避免旧静态资源残留。
+
+| 前端模块 | 职责 |
+| --- | --- |
+| [App.vue](fronted/src/App.vue)、[workspace.ts](fronted/src/workspace.ts) | 切换领域、保护未保存修改、JSON 编辑、版本管理及发布 |
+| [ModelEditor.vue](fronted/src/ModelEditor.vue)、[model.ts](fronted/src/model.ts) | 对象、属性与关系定义，物理映射及改名联动 |
+| [Browse.vue](fronted/src/Browse.vue)、[api.ts](fronted/src/api.ts) | 实例过滤、分页、正反向关系遍历及请求处理 |
+| [CatalogPanel.vue](fronted/src/CatalogPanel.vue) | 源表目录、标签、本体检索和领域设置 |
+| [Pages.vue](fronted/src/Pages.vue)、[NotesDialog.vue](fronted/src/NotesDialog.vue) | 知识页面、历史版本、语义引用和公理 |
+| [Graph.vue](fronted/src/Graph.vue) | 全域图谱、对象视角、编辑跳转及 Turtle 下载 |
 
 ## 本地演示
 
-准备 JDK 21、Maven 3.9 和带 Compose v2 的 Docker。先停掉占用 8080 端口的本地实例，在仓库根目录执行以下命令。Compose 仅启动 PostgreSQL 16，映射到本机端口 55432。首次初始化空数据卷时，[初始化脚本](demo/init.sql) 创建两个库、演示账号和六张业务表。演示口令仅供隔离的本机环境使用。
+除[快速启动](#快速启动)所列工具外，还需带 Compose v2 的 Docker。先停掉占用 8080 端口的本地实例，在仓库根目录执行以下命令。Compose 仅启动 PostgreSQL 16，映射到本机端口 55432。首次初始化空数据卷时，[初始化脚本](demo/init.sql) 创建两个库、演示账号和六张业务表。演示口令仅供隔离的本机环境使用。
 
 ```sh
 docker compose up -d --wait
@@ -144,7 +156,7 @@ curl -fsS 'http://127.0.0.1:8080/api/domains/hr/objects/Department/links/employe
 ### 验证
 
 - `mvn clean verify` 运行 Java 测试，覆盖映射校验、H2 迁移、版本并发、引用保护与事务回滚，并打包工作台。
-- `pnpm --dir fronted test` 在仓库根目录运行前端图构建、方向与布局测试。
+- `pnpm --dir fronted test` 在仓库根目录运行前端测试。
 - `python3 demo/workspace.py` 对运行中的服务验证逻辑模型、跨领域引用、知识页面与删除保护。无需业务库，成功后清理测试领域。
 - 两个 HTTP 脚本默认请求 `http://127.0.0.1:8080`，可用 `OC_TEST_URL` 指定服务地址。
 
@@ -190,7 +202,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 ### 领域图与本体导出
 
-- [domainGraph.js](fronted/src/domainGraph.js) 改写自 Unity Catalog 的 [domainGraph.ts](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/ui-new/web/src/lib/domainGraph.ts)。保留表节点去重、属性归属、映射与有向关系构建，使用已发布的模型快照作为输入。[ucLayout.js](fronted/src/ucLayout.js) 移植上游环形布局、节点半径和视口换算逻辑，[network.js](fronted/src/network.js) 负责 SVG 全域视图与交互。对象视角可查看一跳邻居。
+- [domainGraph.ts](fronted/src/domainGraph.ts) 改写自 Unity Catalog 的 [domainGraph.ts](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/ui-new/web/src/lib/domainGraph.ts)。保留表节点去重、属性归属、映射与有向关系构建，使用已发布的模型快照作为输入。[ucLayout.ts](fronted/src/ucLayout.ts) 移植上游环形布局、节点半径和视口换算逻辑，[network.ts](fronted/src/network.ts) 负责 SVG 全域视图与交互。对象视角可查看一跳邻居。
 - [KnowledgeTurtle.java](backend/src/main/java/io/ontologycatalog/KnowledgeTurtle.java) 移植自上游 [KnowledgeTurtle](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/server/src/main/java/io/unitycatalog/server/service/knowledge/KnowledgeTurtle.java)。使用 OWL 表达对象类型、属性和关系，使用 `uc:` 记录表与列的映射，使用本项目的 `oc:` 补充主键和关系规则。导出仅包含已发布的本体定义和映射元数据，不含业务行或未发布的草稿。
 
 ```sh
