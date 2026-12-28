@@ -1,0 +1,318 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #172a40;
+  background: #f4f7fa;
+  font-size: 14px;
+  --line: #dae2ec;
+  --teal: #067969;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+header,
+.bar,
+.row,
+nav,
+.actions,
+strong {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  background: #102539;
+  color: white;
+  padding: 15px 4%;
+  gap: 16px;
+}
+strong {
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  margin-right: 18px;
+}
+button,
+select,
+input,
+textarea {
+  background: white;
+  color: inherit;
+  border: 1px solid #cdd7e1;
+  padding: 8px 11px;
+  font: inherit;
+  border-radius: 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+button,
+select {
+  cursor: pointer;
+}
+header button,
+header select {
+  color: white;
+  background: #1b374d;
+  border-color: #395268;
+}
+button:hover {
+  background: #ecf7f6;
+  color: #166859;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: white;
+}
+.primary:hover {
+  background: #056255;
+}
+#connection,
+.actions,
+.push {
+  margin-left: auto;
+}
+#connection {
+  font-size: 13px;
+  color: #9cddcf;
+}
+main {
+  max-width: 1500px;
+  margin: auto;
+  padding: 27px 4%;
+}
+h1 {
+  font-size: 23px;
+}
+h2 {
+  font-size: 18px;
+}
+h3 {
+  font-size: 15px;
+}
+#status,
+.badge {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #dff3ec;
+  color: #116955;
+  font-size: 12px;
+}
+#status:empty,
+#notice:empty,
+nav:empty {
+  display: none;
+}
+#notice {
+  padding: 12px 16px;
+  margin-top: 14px;
+  border-radius: 7px;
+  background: #dff3ec;
+  color: #116955;
+  overflow-wrap: anywhere;
+}
+#notice.err {
+  background: #ffece7;
+  color: #9c341d;
+}
+nav {
+  border-bottom: 1px solid var(--line);
+  margin: 12px 0 20px;
+  gap: 25px;
+}
+nav button {
+  background: none;
+  border: none;
+  padding: 12px 1px;
+  border-radius: 0;
+  color: #617185;
+  font-weight: 600;
+}
+nav .active {
+  color: var(--teal);
+  border-bottom: 3px solid var(--teal);
+}
+.panel,
+aside,
+article,
+dialog {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px;
+  min-width: 0;
+}
+article + article {
+  margin-top: 14px;
+}
+.split {
+  display: grid;
+  grid-template-columns: 225px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+aside {
+  padding: 12px;
+}
+aside button {
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+  padding: 11px;
+  overflow-wrap: anywhere;
+}
+aside .active {
+  background: #e5f5f2;
+  color: #006c5e;
+}
+aside .add {
+  border: 1px dashed #b9c9dc;
+  text-align: center;
+  margin-top: 12px;
+}
+small,
+p,
+label {
+  color: #607186;
+  line-height: 1.7;
+}
+small {
+  display: block;
+}
+p {
+  margin: 9px 0 14px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+input,
+textarea,
+label select,
+td select {
+  display: block;
+  width: 100%;
+  color: #172a40;
+}
+label {
+  font-size: 13px;
+}
+label input,
+label select {
+  margin-top: 4px;
+  font-size: 14px;
+}
+.scroll {
+  overflow: auto;
+  margin-top: 12px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+td,
+th {
+  padding: 10px 7px;
+  border-bottom: 1px solid #e7edf3;
+  white-space: nowrap;
+}
+th {
+  color: #637489;
+  background: #f5f8fb;
+  font-weight: 500;
+}
+td select,
+td input {
+  min-width: 105px;
+}
+.danger {
+  color: #ad462c;
+  border: 0;
+}
+code,
+textarea {
+  font:
+    13px/1.6 ui-monospace,
+    Consolas,
+    monospace;
+}
+code {
+  color: #335b85;
+}
+textarea {
+  height: 48vh;
+}
+dialog {
+  width: min(640px, 95vw);
+  max-height: 85vh;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #122a4266;
+}
+.close {
+  float: right;
+  padding: 3px 9px;
+}
+.hero {
+  margin-top: 26px;
+  padding: 44px;
+  max-width: 800px;
+}
+.hero h2 {
+  font-size: 24px;
+  margin-top: 18px;
+}
+.hero p {
+  max-width: 520px;
+  line-height: 2;
+  margin: 18px 0 24px;
+}
+.dot {
+  color: var(--teal);
+}
+@media (max-width: 840px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    display: flex;
+    overflow: auto;
+  }
+  aside button {
+    min-width: 136px;
+  }
+  aside .add {
+    margin: 0;
+  }
+  main {
+    padding: 16px;
+  }
+  .actions {
+    margin-left: 0;
+  }
+  article,
+  .hero {
+    padding: 16px;
+  }
+  #connection {
+    display: none;
+  }
+  nav {
+    gap: 14px;
+  }
+}

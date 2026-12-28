@@ -1,0 +1,185 @@
+{
+  "domain": "hr",
+  "description": "人员、组织与项目示例",
+  "objects": [
+    {
+      "name": "Person",
+      "label": "人员",
+      "key": "personId",
+      "title": "name",
+      "sources": [
+        {
+          "table": "hr.people",
+          "column": "person_id"
+        },
+        {
+          "table": "hr.contact",
+          "column": "user_id"
+        }
+      ],
+      "properties": [
+        {
+          "name": "name",
+          "label": "姓名",
+          "column": "full_name",
+          "table": "hr.people",
+          "type": "STRING"
+        },
+        {
+          "name": "deptId",
+          "label": "部门编号",
+          "column": "dept_id",
+          "table": "hr.people",
+          "type": "STRING"
+        },
+        {
+          "name": "email",
+          "label": "邮箱",
+          "column": "email",
+          "table": "hr.contact",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "name": "Department",
+      "label": "部门",
+      "key": "code",
+      "title": "name",
+      "sources": [
+        {
+          "table": "hr.departments",
+          "column": "code"
+        }
+      ],
+      "properties": [
+        {
+          "name": "name",
+          "label": "部门名称",
+          "column": "title",
+          "table": "hr.departments",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "name": "Project",
+      "label": "项目",
+      "key": "code",
+      "title": "name",
+      "sources": [
+        {
+          "table": "hr.projects",
+          "column": "code"
+        }
+      ],
+      "properties": [
+        {
+          "name": "name",
+          "label": "项目名称",
+          "column": "title",
+          "table": "hr.projects",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "name": "Employment",
+      "label": "任职记录",
+      "key": "id",
+      "title": "job",
+      "sources": [
+        {
+          "table": "hr.employment",
+          "column": "id"
+        }
+      ],
+      "properties": [
+        {
+          "name": "personId",
+          "label": "人员编号",
+          "column": "person_id",
+          "table": "hr.employment",
+          "type": "STRING"
+        },
+        {
+          "name": "deptId",
+          "label": "组织编号",
+          "column": "dept_id",
+          "table": "hr.employment",
+          "type": "STRING"
+        },
+        {
+          "name": "job",
+          "label": "职位",
+          "column": "job",
+          "table": "hr.employment",
+          "type": "STRING"
+        },
+        {
+          "name": "since",
+          "label": "任职日期",
+          "column": "since",
+          "table": "hr.employment",
+          "type": "DATE"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "name": "department",
+      "inverse": "employees",
+      "label": "当前部门",
+      "from": "Person",
+      "to": "Department",
+      "method": "FOREIGN_KEY",
+      "cardinality": "MANY_TO_ONE",
+      "foreignProperty": "deptId"
+    },
+    {
+      "name": "projects",
+      "inverse": "members",
+      "label": "参与项目",
+      "from": "Person",
+      "to": "Project",
+      "method": "JOIN_TABLE",
+      "cardinality": "MANY_TO_MANY",
+      "table": "hr.members",
+      "sourceColumn": "person_id",
+      "targetColumn": "project_id"
+    },
+    {
+      "name": "employee",
+      "inverse": "jobs",
+      "label": "任职人员",
+      "from": "Employment",
+      "to": "Person",
+      "method": "FOREIGN_KEY",
+      "cardinality": "MANY_TO_ONE",
+      "foreignProperty": "personId"
+    },
+    {
+      "name": "employer",
+      "inverse": "positions",
+      "label": "任职部门",
+      "from": "Employment",
+      "to": "Department",
+      "method": "FOREIGN_KEY",
+      "cardinality": "MANY_TO_ONE",
+      "foreignProperty": "deptId"
+    },
+    {
+      "name": "jobHistory",
+      "inverse": "previousEmployees",
+      "label": "任职经历",
+      "from": "Person",
+      "to": "Department",
+      "method": "OBJECT_BACKED",
+      "cardinality": "MANY_TO_MANY",
+      "backing": "Employment",
+      "sourceLink": "employee",
+      "targetLink": "employer"
+    }
+  ]
+}

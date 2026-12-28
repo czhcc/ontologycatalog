@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:55432/ontology_catalog
+    username: oc_meta
+    password: demo-meta
+oc:
+  source:
+    url: jdbc:postgresql://127.0.0.1:55432/business
+    username: oc_reader
+    password: demo-read
+    schemas: hr

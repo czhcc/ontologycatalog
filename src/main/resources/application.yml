@@ -1,0 +1,24 @@
+server:
+  address: ${OC_BIND:127.0.0.1}
+  port: ${OC_PORT:8080}
+  error:
+    include-message: never
+spring:
+  application:
+    name: ontologycatalog
+  datasource:
+    url: ${OC_META_URL:jdbc:postgresql://localhost:5432/ontology_catalog}
+    username: ${OC_META_USER:oc_meta}
+    password: ${OC_META_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+oc:
+  source:
+    url: ${OC_SOURCE_URL:jdbc:postgresql://localhost:5432/business}
+    username: ${OC_SOURCE_USER:oc_reader}
+    password: ${OC_SOURCE_PASSWORD:}
+    schemas: ${OC_SCHEMAS:public}
