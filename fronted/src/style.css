@@ -316,3 +316,162 @@ dialog::backdrop {
     gap: 14px;
   }
 }
+.graph a {
+  color: var(--teal);
+  text-decoration: none;
+  font-weight: 600;
+}
+.graph a:hover {
+  text-decoration: underline;
+}
+.graph-menu {
+  margin: 18px 0;
+}
+.canvas {
+  background:
+    radial-gradient(#d9e3ed 0.8px, transparent 0.9px) 0 0 / 14px 14px,
+    #f7fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: minmax(320px, 36%) 1fr;
+  align-items: center;
+  padding: 28px 4%;
+  overflow: auto;
+}
+.focus,
+.peer,
+.edge {
+  background: white;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 7px #25436809;
+  overflow-wrap: anywhere;
+}
+.focus {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  border-color: #8ec9bd;
+  overflow: hidden;
+}
+.focus-title {
+  background: #116c65;
+  color: white;
+  padding: 16px 18px;
+}
+.focus-title b,
+.peer b {
+  font-size: 17px;
+}
+.prop {
+  flex-grow: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px;
+}
+.prop + .prop {
+  border-top: 1px solid #e7edf3;
+}
+.prop code {
+  text-align: right;
+}
+.route {
+  display: grid;
+  grid-template-columns: minmax(260px, 58%) minmax(180px, 1fr);
+  align-items: center;
+}
+.route + .route {
+  margin-top: 20px;
+}
+.rail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.rail::before {
+  content: "";
+  position: absolute;
+  background: #589689;
+  height: 2px;
+  width: 100%;
+}
+.rail::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  border: 6px solid transparent;
+  border-left: 9px solid #589689;
+  border-right: none;
+}
+.reverse .rail::after {
+  left: 0;
+  right: auto;
+  transform: rotate(180deg);
+}
+.edge {
+  position: relative;
+  max-width: 85%;
+  min-width: 62%;
+  text-align: center;
+  padding: 8px 15px;
+}
+.edge code {
+  display: block;
+  margin-top: 2px;
+}
+.edge em {
+  font-size: 11px;
+  font-style: normal;
+  background: #e5f3ef;
+  color: #116c65;
+  padding: 3px 6px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+.peer {
+  text-align: left;
+  padding: 17px 20px;
+  border-left: 4px solid #527fab;
+}
+.peer code {
+  margin-left: 6px;
+}
+.peer small {
+  margin-top: 6px;
+}
+.hint {
+  margin-top: 12px;
+}
+@media (max-width: 980px) {
+  .canvas {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .route {
+    grid-template-columns: 1fr 1fr;
+  }
+  .edge,
+  .peer {
+    padding: 9px;
+  }
+  .peer code {
+    display: block;
+    margin: 0;
+  }
+}
+.link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 360px;
+  min-width: 175px;
+}
+.link-actions button {
+  color: #126957;
+  padding: 6px 8px;
+  border-color: #bcdcd4;
+}

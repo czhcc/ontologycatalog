@@ -1,4 +1,5 @@
-"use strict";
+import { buildDomainGraph, neighborhood } from "./domainGraph.js";
+("use strict");
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? "").replace(
@@ -326,6 +327,7 @@ function render() {
     "对象浏览",
     "源表目录",
     "本体检索",
+    "领域关系图",
   ]
     .map((x, i) =>
       btn(
@@ -340,6 +342,11 @@ function render() {
       ),
     )
     .join("");
+  if (tab === 5) {
+    $("work").innerHTML = "<article>正在加载已发布的本体…</article>";
+    run(() => showGraph(searchId, live));
+    return;
+  }
   if (tab === 2) {
     $("work").innerHTML = "<article>正在加载已发布模型…</article>";
     run(() => browse(searchId));
@@ -617,7 +624,20 @@ async function browse(token) {
     ]);
     const rows = result.rows;
     const keys = [target.key, ...target.properties.map((p) => p.name)];
-    if (rows[0]?.$edge) keys.push("$edge");
+    const link = live.model.links.find(
+      (l) => l.name === direction || l.inverse === direction,
+    );
+    const edgeType =
+      link?.method === "OBJECT_BACKED" &&
+      objects.find((o) => o.name === link.backing);
+    const edgeFields = edgeType
+      ? [
+          { name: edgeType.key, label: edgeType.label + "编号" },
+          ...edgeType.properties,
+        ]
+      : [];
+    const cell = (value) => (value == null ? "<small>空</small>" : esc(value));
+
     const go = () => {
       offset = 0;
       return query();
@@ -662,23 +682,22 @@ async function browse(token) {
           }) +
           "</div>") +
       table(
-        [...keys, "关联对象"],
+        [...keys, ...edgeFields.map((p) => p.label), "关联对象"],
         rows.map((r) => [
-          ...keys.map((k) =>
-            r[k] === null
-              ? "<small>空</small>"
-              : esc(k === "$edge" ? JSON.stringify(r[k]) : r[k]),
-          ),
-          directions
-            .map((n) =>
-              btn(n, () => {
-                direction = n;
-                sourceId = r[target.key];
-                type = target;
-                return go();
-              }),
-            )
-            .join(" "),
+          ...keys.map((k) => cell(r[k])),
+          ...edgeFields.map((p) => cell(r.$edge?.[p.name])),
+          '<div class="link-actions">' +
+            directions
+              .map((n) =>
+                btn(n, () => {
+                  direction = n;
+                  sourceId = r[target.key];
+                  type = target;
+                  return go();
+                }),
+              )
+              .join(" ") +
+            "</div>",
         ]),
       ) +
       '<p></p><div class="row">' +
@@ -728,3 +747,73 @@ run(async () => {
   await discover();
   render();
 });
+
+async function showGraph(token, live) {
+  if (!live) {
+    $("work").innerHTML =
+      "<article>发布模型后即可查看领域关系图和导出本体。</article>";
+    return;
+  }
+  const path = "/api/domains/" + enc(model.domain);
+  const snapshot = await request(path + "?live=true");
+  if (token !== searchId) return;
+  const graph = buildDomainGraph(snapshot.model);
+  const objects = graph.nodes.filter((n) => n.type === "class");
+  const tableCount = graph.nodes.filter((n) => n.type === "table").length;
+  const cardinalities = {
+    MANY_TO_ONE: "N : 1",
+    ONE_TO_ONE: "1 : 1",
+    MANY_TO_MANY: "N : M",
+  };
+  const methods = {
+    FOREIGN_KEY: "外键",
+    JOIN_TABLE: "中间表",
+    OBJECT_BACKED: "关系对象",
+  };
+  const line = (label, name, field) =>
+    `<div class="prop"><span>${esc(label)}<small>${esc(name)}</small></span><code>${esc(field)}</code></div>`;
+  const baseEvents = events.length;
+  function draw(focus) {
+    events.length = baseEvents;
+    const { neighbors, properties, sources } = neighborhood(graph, focus);
+    const o = focus.data;
+    const keyRows = sources
+      .map((s) => line("主键", o.key, s.table + "." + s.column))
+      .join("");
+    const propRows = properties
+      .map((p) => line(p.label, p.name, p.table + "." + p.column))
+      .join("");
+    const branch = ({ peer, link, reverse }) => {
+      const api = reverse ? link.inverse : link.name;
+      const rule =
+        link.method === "FOREIGN_KEY"
+          ? link.from + "." + link.foreignProperty
+          : link.method === "JOIN_TABLE"
+            ? link.table
+            : link.backing;
+      const card =
+        reverse && link.cardinality === "MANY_TO_ONE"
+          ? "1 : N"
+          : cardinalities[link.cardinality];
+      return `<div class="route ${reverse ? "reverse" : ""}">
+        <div class="rail"><span class="edge"><b>${esc(link.label)} <em>${card}</em></b>
+        <code>${esc(api)}</code><small>${methods[link.method]} · ${esc(rule)}</small></span></div>
+        <button type="button" class="peer" data-i="${event(() => draw(peer))}">
+          <b>${esc(peer.name)}</b> <code>${esc(peer.ref)}</code>
+          <small>${peer.data.sources.map((s) => esc(s.table)).join(" · ")}</small>
+        </button></div>`;
+    };
+    $("work").innerHTML = `<article class="graph">
+      <div class="row"><h2>领域关系图</h2><span class="badge">已发布 v${snapshot.revision}</span>
+      <small>${objects.length} 个对象类型　${snapshot.model.links.length} 种关系　${tableCount} 张业务表</small>
+      <a class="push" href="${path}/export.ttl" download>↓ 导出本体 (.ttl)</a></div>
+      <div class="row graph-menu">${objects.map((n) => btn(n.name, () => draw(n), n === focus ? "primary" : "")).join("")}</div>
+      <div class="canvas"><div class="focus"><div class="focus-title"><b>${esc(o.label)}</b>　${esc(o.name)}</div>
+        ${keyRows}${propRows}</div>
+        <div class="routes">${neighbors.map(branch).join("") || "<p>此对象暂无关联。</p>"}</div>
+      </div>
+      <small class="hint">箭头表示关系定义的方向，API 名从当前对象出发。点击右侧对象可继续探索。</small>
+    </article>`;
+  }
+  draw(objects[0]);
+}

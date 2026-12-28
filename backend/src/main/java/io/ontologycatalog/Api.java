@@ -43,6 +43,17 @@ class Api {
     return catalog.load(domain, live, revision);
   }
 
+  @GetMapping(value = "/domains/{domain}/export.ttl", produces = "text/turtle;charset=UTF-8")
+  org.springframework.http.ResponseEntity<String> export(@PathVariable String domain) {
+    MappingValidator.domain(domain);
+    var snapshot = catalog.load(domain, true, null);
+    return org.springframework.http.ResponseEntity.ok()
+        .header(
+            "Content-Disposition",
+            "attachment; filename=\"" + domain + "-v" + snapshot.revision() + ".ttl\"")
+        .body(KnowledgeTurtle.export(snapshot));
+  }
+
   @PostMapping("/validate")
   Map<String, Boolean> validate(@RequestBody Model model) {
     validator.check(model);

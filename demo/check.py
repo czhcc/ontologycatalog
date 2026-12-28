@@ -8,7 +8,7 @@ from uuid import uuid4
 
 client = request.build_opener(request.ProxyHandler({}))
 model = json.loads((Path(__file__).resolve().parents[1] /
-                    'src/main/resources/static/example.json').read_text(encoding='utf-8'))
+                    'fronted/src/example.json').read_text(encoding='utf-8'))
 model['domain'] = 'verify-' + uuid4().hex[:10]
 base = 'http://127.0.0.1:8080/api/domains/' + model['domain']
 
@@ -33,6 +33,7 @@ def rows(path):
 
 assert call('?expected=0', model)['revision'] == 1
 call('?live=true', status=404)
+call('/export.ttl', status=404)
 assert call('?expected=1&publish=true', model)['revision'] == 2
 call('?expected=1', model, 409)
 assert any(hit['name']=='姓名' for hit in call('/search?q=full_name'))
@@ -64,6 +65,13 @@ draft = deepcopy(model)
 draft['objects'][0]['properties'][0]['label'] = '新版姓名'
 assert call('?expected=2', draft)['revision'] == 3
 assert call('?live=true')['revision'] == 2
+with client.open(base + '/export.ttl', timeout=30) as resp:
+    assert resp.headers.get_content_type() == 'text/turtle'
+    assert model['domain'] + '-v2.ttl' in resp.headers['Content-Disposition']
+    ttl = resp.read().decode('utf-8')
+    assert '新版姓名' not in ttl and '姓名' in ttl and 'oc:revision 2' in ttl
+    assert ttl.count(' a owl:Class') == 4 and ttl.count(' a owl:ObjectProperty') == 5
+    assert 'hr.contact/columns/email>' in ttl and 'oc:backingClass' in ttl
 assert call('?expected=3&publish=true', draft)['revision'] == 4
 assert any(hit['name']=='新版姓名' for hit in call('/search?q=full_name'))
 original = call('?revision=2')['model']
