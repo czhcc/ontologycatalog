@@ -41,9 +41,7 @@ class MappingValidator {
         require(s != null && tables.add(s.table()), "重复或空数据源");
         var key = field(fields, s.table(), s.column());
         require(key.key(), "主键须为非空、单列唯一键 " + s.table() + "." + s.column());
-        require(
-            Set.of("int2", "int4", "int8", "uuid", "text", "varchar").contains(key.type()),
-            "不支持此主键类型");
+        require(keyType(key.type()), "不支持此主键类型");
         String previous = keys.putIfAbsent(o.name(), key.type());
         require(previous == null || previous.equals(key.type()), "多表主键 PostgreSQL 类型不一致");
       }
@@ -137,6 +135,10 @@ class MappingValidator {
     return columns.get(name);
   }
 
+  static boolean keyType(String type) {
+    return Set.of("int2", "int4", "int8", "uuid", "text", "varchar").contains(type);
+  }
+
   static String logicalType(String pg) {
     return switch (pg) {
       case "uuid", "text", "varchar", "bpchar" -> "STRING";
@@ -154,7 +156,7 @@ class MappingValidator {
     require(name != null && name.matches("[a-z][a-z0-9_-]{0,62}"), "领域标识须为小写英文开头，限 63 位");
   }
 
-  private static void api(String name) {
+  static void api(String name) {
     require(
         name != null
             && name.matches("[A-Za-z][A-Za-z0-9_]{0,62}")

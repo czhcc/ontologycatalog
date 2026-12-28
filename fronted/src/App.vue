@@ -16,6 +16,7 @@ import {
 } from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import {
+  MagicStick,
   Box,
   Connection,
   Search,
@@ -59,6 +60,7 @@ import Browse from "./Browse.vue";
 import CatalogPanel from "./CatalogPanel.vue";
 import Pages from "./Pages.vue";
 import Graph from "./Graph.vue";
+import Generator from "./Generator.vue";
 const nav = [
   { title: "对象类型", icon: Box, group: "本体建模" },
   { title: "关系类型", icon: Connection },
@@ -68,6 +70,7 @@ const nav = [
   { title: "领域关系图", icon: Share },
   { title: "知识页面", icon: Reading, group: "知识管理" },
   { title: "领域设置", icon: Setting },
+  { title: "本体生成", icon: MagicStick },
 ];
 const modal = ref(""),
   sample = ref(false),
@@ -189,14 +192,14 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           />
         </div>
         <nav>
-          <template v-for="(n, i) in nav" :key="n.title"
-            ><div v-if="n.group" class="group">{{ n.group }}</div>
+          <template v-for="i in [0, 1, 8, 2, 3, 4, 5, 6, 7]" :key="i"
+            ><div v-if="nav[i].group" class="group">{{ nav[i].group }}</div>
             <button
               :disabled="!model.domain"
               :class="{ active: model.domain && tab === i }"
               @click="navigate(i)"
             >
-              <ElIcon><component :is="n.icon" /></ElIcon>{{ n.title
+              <ElIcon><component :is="nav[i].icon" /></ElIcon>{{ nav[i].title
               }}<span v-if="i < 2">{{ counts[i] }}</span>
             </button></template
           >
@@ -222,7 +225,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             <ElTag :type="live ? 'success' : 'info'" round>{{
               live ? "在线 v" + live : "未发布"
             }}</ElTag>
-            <div class="row push actions">
+            <div v-if="tab !== 8" class="row push actions">
               <ElButton
                 text
                 :icon="Clock"
@@ -264,6 +267,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           <Browse v-else-if="tab === 2" :key="'browse' + live" />
           <Graph v-else-if="tab === 5" :key="'graph' + live" />
           <Pages v-else-if="tab === 6" :key="'pages' + !!revision" />
+          <Generator v-else-if="tab === 8" />
           <CatalogPanel v-else :key="'catalog' + tab" />
         </div>
         <div class="welcome" v-else-if="!starting">

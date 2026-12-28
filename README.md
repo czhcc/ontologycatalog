@@ -1,6 +1,6 @@
 # Ontology Catalog
 
-先定义领域、对象、属性、关系和知识页面，再按需绑定 PostgreSQL 业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
+可从 PostgreSQL 表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
 本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。当前实现面向单管理员的本地建模和查询，**尚无登录、用户授权或行列级权限管理。请保持监听回环地址，仅接入允许该管理员读取的数据。**
 
@@ -49,15 +49,71 @@ pnpm dev
 
 独立部署时将 `dist/` 的内容发布到站点根目录，并配置 Web 服务器将 `/api` 原路径转发到后端。开发和预览代理只在 Vite 运行时生效。
 
-## 三阶段功能
+## 四阶段功能
 
 | 阶段 | 工作台操作 | 保存和发布规则 |
 | --- | --- | --- |
 | 一 · 模型与映射 | 可先定义无来源对象、未绑定属性和纯逻辑关系，再逐步选择表与列 | 对象、属性、关系有稳定 UUID。改名时保留 ID，发布只更新变化的页面及其索引、映射，历史版本可载入后重新发布 |
 | 二 · 领域与知识 | 编辑领域副标题、图标、颜色和标签键，维护独立知识页、负责人、Markdown 正文、同义词与引用 | 知识页独立保存草稿和发布记录。支持类与关系的继承和等价、类替代、来源和关联资产。发布校验目标类型与继承环，已发布引用会阻止目标删除 |
 | 三 · 图谱与资产 | 全域视图支持自动布局、平移、缩放、图层切换、详情和关系编辑，资产视图显示表字段与标签归属 | 图谱以发布版本为准。Schema 标签由表继承，标签键匹配领域的 `tagKey`。标签只写入配置库，不改业务表 |
+| 四 · 本体生成与数据映射 | 按 Schema 选表，确认对象、属性、外键和多对多关系，查看未发布关系图和新增映射 | 分析与预览不写库。保存前复核版本、表结构和生成结果，仅追加新增项。手动发布后才能在线查询 |
 
 逻辑关系可用 `@<UUID>` 引用其他领域已发布的对象类型。跨领域引用用于表达语义，实例遍历仍需本领域的物理关系映射。负责人为说明信息，公理文本可保存和导出，当前没有推理引擎。Markdown 预览支持标题、粗体和列表等基础格式。
+
+## 从数据表生成本体
+
+按[本地演示](#本地演示)启动数据库与服务。选择「新建领域」，输入一个未使用的标识，例如 `hr`，点击「开始建模」后进入「本体生成」。这条路径不需要载入人员示例。已有领域如有未保存的编辑，请先保存草稿。
+
+**1. 选择数据表**
+
+选择 `hr` 下的六张表，点击「分析元数据」。可按 Schema 和表名筛选，点击「查看结构」检查字段、注释、索引和外键。业务账号必须具备 Schema 的 USAGE 和表的 SELECT 权限。
+
+![选择六张业务表及可用键](docs/screenshots/generate-tables.png)
+
+**2. 确认对象和多表来源**
+
+在演示数据中，人员编号和联系方式的用户编号指向同一人。将 `hr.contact` 的用途切换成「合并来源」，选择 `hr.people`，再按下表核对其余用途。键类型相同只能作为提示，合并前需要确认两列使用同一套业务编号。
+
+| 来源 | 用途 | 对象或关系 | 键或端点 |
+| --- | --- | --- | --- |
+| hr.people | 独立对象 | Person · 人员 | person_id |
+| hr.contact | 合并来源 | Person · 人员 | user_id |
+| hr.departments | 独立对象 | Department · 部门 | code |
+| hr.projects | 独立对象 | Project · 项目 | code |
+| hr.members | 中间表 | 人员参与项目 | person_id、project_id |
+| hr.employment | 关系对象 | Employment · 任职记录 | id 标识每次任职，person_id、dept_id 连接两端 |
+
+![确认表用途、对象名称和合并目标](docs/screenshots/generate-objects.png)
+
+**3. 选择属性**
+
+逐表确认 API 名和显示名称。例如将 `hr.people.full_name` 改为 `name` 和「姓名」。表和普通属性的注释可作为说明。对象键要求受支持的非空单列唯一键，部分唯一索引不能作为对象键。无法映射的字段会跳过。
+
+![确认数据库字段、类型和本体属性](docs/screenshots/generate-columns.png)
+
+**4. 确认关系**
+
+可匹配目标键的单列物理外键优先。没有约束时，按 `*_id`、表名单数与键类型推断，缩写如 `dept_id` 的置信度更低。同名目标有歧义时需手工指定。复合外键不会被自动拆成多个关系。
+
+演示表没有声明物理外键。核实候选后点击「采纳可用建议」，也可以逐项勾选。为了使用下文的查询示例，将三个外键关系和两条多对多关系的正反向 API 调整如下。
+
+| 映射 | 正向 | 反向 |
+| --- | --- | --- |
+| Employment.personId → Person | employee | jobs |
+| Employment.deptId → Department | employer | positions |
+| Person.deptId → Department | department | employees |
+| Person → Employment → Department | jobHistory | previousEmployees |
+| Person → hr.members → Project | projects | members |
+
+![核对推断依据、端点、正向与反向 API](docs/screenshots/generate-links.png)
+
+**5. 预览、保存和发布**
+
+点击「校验并预览」。保留全部受支持字段时，应看到 **4 个对象类型、9 个非主键属性、5 条关系**。点击图中对象核对实际来源，再点击「保存生成草稿」。回到编辑器检查并发布，进入「对象浏览」验证 P4 和 P1 的关联记录。
+
+![生成前查看本体关系图和增量明细](docs/screenshots/generate-preview.png)
+
+重新生成时按来源表、列和关系端点匹配，沿用已保存的名称、映射与说明。未选中的已映射表也能作为关系目标，本次不会补入它们的字段。新增字段可以选择补入，未勾选的字段下次仍会作为候选。无新增项时不创建版本。改列名、删表或键变化需要人工处理，生成器不会自动迁移或删除已有映射。向导内的选择只在当前页面暂存，退出前请先保存草稿。
 
 ## 工作台截图
 
@@ -123,6 +179,7 @@ pnpm dev
 | --- | --- |
 | [App.vue](fronted/src/App.vue)、[workspace.ts](fronted/src/workspace.ts) | 切换领域、保护未保存修改、JSON 编辑、版本管理及发布 |
 | [ModelEditor.vue](fronted/src/ModelEditor.vue)、[model.ts](fronted/src/model.ts) | 对象、属性与关系定义，物理映射及改名联动 |
+| [Generator.vue](fronted/src/Generator.vue)、[generation.ts](fronted/src/generation.ts)、[GenerationPreview.vue](fronted/src/GenerationPreview.vue) | 选表与映射确认、候选过滤、增量和关系图预览 |
 | [Browse.vue](fronted/src/Browse.vue)、[api.ts](fronted/src/api.ts) | 实例过滤、分页、正反向关系遍历及请求处理 |
 | [CatalogPanel.vue](fronted/src/CatalogPanel.vue) | 源表目录、标签、本体检索和领域设置 |
 | [Pages.vue](fronted/src/Pages.vue)、[NotesDialog.vue](fronted/src/NotesDialog.vue) | 知识页面、历史版本、语义引用和公理 |
@@ -136,6 +193,14 @@ pnpm dev
 docker compose up -d --wait
 mvn clean verify
 java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar --spring.profiles.active=demo
+```
+
+服务启动后可直接[从数据表生成本体](#从数据表生成本体)，或按以下步骤使用内置示例。若改用 **H2 配置库** 运行同一套业务数据，保持 PostgreSQL 容器运行，将上面的 Java 启动命令换成以下命令，确保当前环境未覆盖 `OC_META_*`。
+
+```sh
+OC_SOURCE_URL=jdbc:postgresql://127.0.0.1:55432/business OC_SOURCE_USER=oc_reader \
+OC_SOURCE_PASSWORD=demo-read OC_SCHEMAS=hr \
+java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
 1. 打开 [本体工作台](http://127.0.0.1:8080/)，首次使用选择「载入人员示例」→「开始建模」。
@@ -158,7 +223,8 @@ curl -fsS 'http://127.0.0.1:8080/api/domains/hr/objects/Department/links/employe
 - `mvn clean verify` 运行 Java 测试，覆盖映射校验、H2 迁移、版本并发、引用保护与事务回滚，并打包工作台。
 - `pnpm --dir fronted test` 在仓库根目录运行前端测试。
 - `python3 demo/workspace.py` 对运行中的服务验证逻辑模型、跨领域引用、知识页面与删除保护。无需业务库，成功后清理测试领域。
-- 两个 HTTP 脚本默认请求 `http://127.0.0.1:8080`，可用 `OC_TEST_URL` 指定服务地址。
+- `python3 demo/generation.py` 使用六张演示表，检查候选生成、预览隔离、冲突、手工命名保留、增量重跑和实际关系查询。成功后清理临时领域。
+- 三个 HTTP 脚本默认请求 `http://127.0.0.1:8080`，可用 `OC_TEST_URL` 指定服务地址。
 
 启动演示服务后，在另一个终端运行 `python3 demo/check.py` 做 HTTP 集成验证，使用 Python 3 标准库。每次验证在元数据库中保留一个随机命名的 `verify-*` 领域，检查草稿隔离、并发冲突、历史恢复、检索更新、错误映射、过滤、分页和三种双向关系。结束后停止 Java 进程并用 `docker compose down` 停止数据库，数据卷会保留。
 
@@ -194,6 +260,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 ## 存储与代码
 
+- [OntologyDerivation](backend/src/main/java/io/ontologycatalog/OntologyDerivation.java) 将 Unity Catalog 的 [derive_ontology.py](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/ai/knowledge/src/unitycatalog/knowledge/generators/derive_ontology.py) 中的单数化、命名和引用推导规则移植到 Java。[GenerationMetadata](backend/src/main/java/io/ontologycatalog/GenerationMetadata.java) 读取 PostgreSQL 目录，[GenerationDraft](backend/src/main/java/io/ontologycatalog/GenerationDraft.java) 在副本上组装多来源、关联表和关系对象映射，复用已有校验、草稿和发布流程。生成无需 Python 服务、LLM 或额外配置表。
 - [Catalog](backend/src/main/java/io/ontologycatalog/Catalog.java) 将每次保存的完整模型追加到 `oc_revision`。配置库事务锁行与 `expected` 版本号防止并发覆盖。恢复旧模型不回滚业务表的数据。
 - [PageProjection](backend/src/main/java/io/ontologycatalog/PageProjection.java) 在发布事务内更新 `uc_domains`、`uc_pages`、`uc_page_asset_links` 和检索词，额外以 `oc_object_key`、`oc_source_key`、`oc_link_mapping` 保存映射。实例查询按领域与 API 名定位对象。
 - [Identities](backend/src/main/java/io/ontologycatalog/Identities.java) 维护稳定标识与旧版兼容。[Workspace](backend/src/main/java/io/ontologycatalog/Workspace.java) 管理独立页面版本、领域删除和资产标签。[KnowledgeRules](backend/src/main/java/io/ontologycatalog/KnowledgeRules.java) 和 [TagKeys](backend/src/main/java/io/ontologycatalog/TagKeys.java) 移植并调整了上游领域校验、同义词规范化、页面引用和标签键规则。
@@ -215,6 +282,10 @@ curl -fsS http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 
 | 方法与路径 | 用途 |
 | --- | --- |
+| GET /generation/tables | 读取可见表、列、注释、键、索引和外键 |
+| POST /domains/{domain}/generation/analyze?expected=N | 传入表名数组，如 `["hr.people","hr.departments"]`，返回可编辑候选数组。新领域 N 为 0 |
+| POST /domains/{domain}/generation/preview?expected=N | 传入 `{"plans":[…]}`，返回模型、增量、警告及预览令牌 |
+| POST /domains/{domain}/generation/draft?expected=N | 提交同一组 plans 和上一步的 token，重新计算并保存草稿。版本冲突返回 409，结果变化需要重新预览 |
 | GET /tables | 读取允许映射的业务表字段 |
 | GET /domains | 列出领域、最新版本与已发布版本 |
 | POST /validate | 检查模型结构和物理映射，不保存。发布时另行校验引用与标识 |

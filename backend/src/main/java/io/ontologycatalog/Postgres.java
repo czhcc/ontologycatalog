@@ -89,6 +89,10 @@ final class Postgres implements FieldCatalog {
         String.join(",", schemas));
   }
 
+  List<String> schemas() {
+    return schemas;
+  }
+
   List<Map<String, Object>> query(String statement, Object... params) {
     return sql.queryForList(statement, params);
   }
