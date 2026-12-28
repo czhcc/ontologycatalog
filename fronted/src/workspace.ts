@@ -3,6 +3,19 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "./api";
 import { normalize } from "./model";
 import type { Domain, Field, Target, Model, Snapshot } from "./model";
+export interface Profile {
+  username: string;
+  admin: boolean;
+  role: string;
+  domains: Record<string, number>;
+}
+export const currentUser = ref<Profile>({
+  username: "",
+  admin: false,
+  role: "",
+  domains: {},
+});
+export const isAdmin = computed(() => currentUser.value.admin);
 export const domains = ref<Domain[]>([]),
   fields = ref<Field[]>([]),
   targets = ref<Target[]>([]);
@@ -72,7 +85,7 @@ export function replace(m: Model, rev?: number) {
     revision.value = rev;
     baseline.value = rev || !m.domain ? JSON.stringify(model.value) : "";
   }
-  navigate(0);
+  navigate(isAdmin.value || currentUser.value.domains[m.domain] === 4 ? 0 : 4);
 }
 export async function load(domain: string) {
   if (!domain || busy.value || !(await discard())) return;

@@ -160,6 +160,7 @@ class Promotion {
                   blank(input.title()) ? hit.title() : input.title(),
                   append(null, hit, body)));
       target = draft.page().id();
+      db.update("update oc_page_owner set origin='PROMOTION' where page_id=?", target);
       revision = draft.revision();
     } else {
       var base = catalog.load(input.domain(), false, null);

@@ -1,0 +1,2 @@
+create table oc_page_owner(page_id uuid primary key references oc_identity on delete cascade,username varchar(80) not null references oc_user,origin varchar(20) not null);
+create table oc_review(id uuid primary key, page_id uuid not null references oc_page_owner on delete cascade,revision bigint not null, state varchar(16) not null, actor varchar(80) not null, comment_text varchar(2000), created_at timestamp with time zone default current_timestamp,unique(page_id,revision,state));

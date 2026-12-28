@@ -1,0 +1,1 @@
+create table oc_api_token(id uuid primary key, username varchar(80) not null references oc_user, name varchar(100) not null, digest char(64) not null unique, created_at timestamp with time zone default current_timestamp, expires_at timestamp with time zone not null, revoked boolean not null default false);

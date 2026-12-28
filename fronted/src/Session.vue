@@ -3,6 +3,7 @@ import { ref, onMounted } from "vue";
 import { ElInput, ElButton, ElAlert } from "element-plus";
 import { Lock, User, Right } from "@element-plus/icons-vue";
 import { request } from "./api";
+import { currentUser, type Profile } from "./workspace";
 import App from "./App.vue";
 const username = ref("admin"),
   password = ref(""),
@@ -13,13 +14,14 @@ async function authenticate(restore = false) {
   loading.value = true;
   error.value = "";
   try {
-    const result = await request<{ username: string }>(
+    const result = await request<Profile>(
       "/api/session",
       restore ? "GET" : "POST",
       restore
         ? undefined
         : { username: username.value, password: password.value },
     );
+    if (result.username) currentUser.value = result;
     active.value = result.username;
     password.value = "";
   } catch (e) {

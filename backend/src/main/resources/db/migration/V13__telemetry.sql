@@ -1,0 +1,3 @@
+create table oc_mcp_call_log(id uuid primary key, actor varchar(80) not null, tool varchar(128) not null, outcome varchar(30) not null, duration_ms bigint not null, created_at timestamp with time zone default current_timestamp);
+create table oc_audit_log(id uuid primary key, actor varchar(80) not null, operation varchar(256) not null, outcome varchar(30) not null, created_at timestamp with time zone default current_timestamp);
+create table oc_knowledge_feedback(id uuid primary key, actor varchar(80) not null, question varchar(2000), query_text varchar(1000), outcome varchar(200), details text not null, created_at timestamp with time zone default current_timestamp);

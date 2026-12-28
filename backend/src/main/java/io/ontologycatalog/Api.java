@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 class Api {
+  private final Visibility visible;
   private final Workspace workspace;
   private final Catalog catalog;
   private final ObjectQueries queries;
@@ -15,11 +16,13 @@ class Api {
   private final MappingValidator validator;
 
   Api(
+      Visibility visible,
       Workspace workspace,
       Catalog catalog,
       ObjectQueries queries,
       Postgres pg,
       MappingValidator validator) {
+    this.visible = visible;
     this.workspace = workspace;
     this.catalog = catalog;
     this.queries = queries;
@@ -29,7 +32,7 @@ class Api {
 
   @GetMapping("/tables")
   List<Postgres.Field> tables() {
-    return pg.fields();
+    return pg.fields().stream().filter(x -> Access.me().table(x.table())).toList();
   }
 
   @GetMapping("/domains")
@@ -39,6 +42,7 @@ class Api {
 
   @GetMapping("/domains/{domain}/history")
   List<Map<String, Object>> history(@PathVariable String domain) {
+    Access.check(Access.me().can(domain, 4));
     return catalog.history(domain);
   }
 
@@ -47,13 +51,17 @@ class Api {
       @PathVariable String domain,
       @RequestParam(defaultValue = "false") boolean live,
       @RequestParam(required = false) Long revision) {
-    return catalog.load(domain, live, revision);
+    var a = Access.me();
+    a.read(domain);
+    var snap = catalog.load(domain, live || !a.can(domain, 4), revision);
+    return new Catalog.Snapshot(snap.revision(), snap.published(), visible.model(snap.model()));
   }
 
   @GetMapping(value = "/domains/{domain}/export.ttl", produces = "text/turtle;charset=UTF-8")
   org.springframework.http.ResponseEntity<String> export(@PathVariable String domain) {
+    Access.check(Access.me().can(domain, 4));
     MappingValidator.domain(domain);
-    var snapshot = catalog.load(domain, true, null);
+    var snapshot = model(domain, true, null);
     return org.springframework.http.ResponseEntity.ok()
         .header(
             "Content-Disposition",
@@ -73,6 +81,12 @@ class Api {
       @RequestParam long expected,
       @RequestParam(defaultValue = "false") boolean publish,
       @RequestBody Model model) {
+    Access.check(Access.me().can(domain, 4));
+    if (!Access.me().admin()) {
+      Access.check(model.equals(visible.model(model)));
+      var prev = catalog.load(domain, false, null).model();
+      Access.check(prev.equals(visible.model(prev)));
+    }
     Model.require(domain.equals(model.domain()), "领域不匹配");
     return catalog.save(model, expected, publish);
   }
@@ -102,6 +116,12 @@ class Api {
 
 @RestControllerAdvice
 class ApiErrors {
+  @ExceptionHandler(Access.Denied.class)
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  Map<String, String> denied() {
+    return Map.of("message", "无权执行此操作");
+  }
+
   @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   Map<String, String> unreadable(

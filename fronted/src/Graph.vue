@@ -25,7 +25,7 @@ import {
 } from "./model";
 import { api, type Results } from "./knowledge";
 import { request } from "./api";
-import { base, model, navigate } from "./workspace";
+import { currentUser, isAdmin, base, model, navigate } from "./workspace";
 const graph = shallowRef<GraphData>(),
   focus = shallowRef<GraphNode>(),
   chosen = shallowRef<GraphNode>();
@@ -184,8 +184,14 @@ function cardinality(l: Link, reverse: boolean) {
       @click="focus = focus ? undefined : objects[0]"
       >{{ focus ? "全域视图" : "对象视角" }}</ElButton
     >
-    <ElButton :icon="Plus" @click="navigate(1, '+')">新增关系</ElButton>
-    <a class="export" :href="base + '/export.ttl'" download
+    <ElButton v-if="isAdmin" :icon="Plus" @click="navigate(1, '+')"
+      >新增关系</ElButton
+    >
+    <a
+      v-if="isAdmin || currentUser.domains[model.domain] === 4"
+      class="export"
+      :href="base + '/export.ttl'"
+      download
       ><ElIcon><Download /></ElIcon>导出本体 (.ttl)</a
     >
   </Teleport>
@@ -275,6 +281,7 @@ function cardinality(l: Link, reverse: boolean) {
             "
             type="primary"
             plain
+            v-show="isAdmin"
             @click="edit(chosen)"
             >{{
               chosen.type === "table"

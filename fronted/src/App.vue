@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import {
   ElButton,
   ElConfigProvider,
@@ -16,6 +16,15 @@ import {
 } from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import {
+  User,
+  Lock,
+  Key,
+  Monitor,
+  SetUp,
+  ChatDotRound,
+  Checked,
+  Notebook,
+  Operation,
   Files,
   FolderOpened,
   Upload,
@@ -69,8 +78,42 @@ import Graph from "./Graph.vue";
 import Generator from "./Generator.vue";
 import Collection from "./Collection.vue";
 import Discovery from "./Discovery.vue";
+import Members from "./Members.vue";
+import Governance from "./Governance.vue";
+import Tools from "./Tools.vue";
+import Reviews from "./Reviews.vue";
+import { isAdmin, currentUser } from "./workspace";
 defineProps<{ username: string }>();
+const manager = computed(
+  () => isAdmin.value || currentUser.value.domains[model.value.domain] === 4,
+);
+const canEdit = computed(
+  () =>
+    isAdmin.value ||
+    Object.values(currentUser.value.domains).some((n) => n >= 2),
+);
+const order = computed(() =>
+  [
+    0, 1, 8, 2, 3, 5, 6, 9, 4, 13, 14, 10, 11, 12, 15, 16, 17, 7, 18, 19, 20,
+    21, 22,
+  ].filter(
+    (i) =>
+      isAdmin.value ||
+      [2, 4, 5, 15, 16, 20, 22].includes(i) ||
+      (i === 13 && canEdit.value) ||
+      (manager.value && (i < 2 || i === 19)),
+  ),
+);
+
 const menu = ref(false);
+watch(
+  tab,
+  () =>
+    document
+      .querySelector(".sidebar nav .active")
+      ?.scrollIntoView({ block: "nearest" }),
+  { flush: "post" },
+);
 const globalTab = (i: number) => i === 4 || i === 3 || i >= 9;
 async function logout() {
   if (!(await discard())) return;
@@ -92,6 +135,16 @@ const nav = [
   { title: "知识源管理", icon: FolderOpened, group: "知识采集" },
   { title: "知识导入", icon: Upload },
   { title: "同步任务", icon: List },
+  { title: "知识审核", icon: Checked },
+  { title: "知识反馈", icon: ChatDotRound },
+  { title: "MCP 服务", icon: Monitor, group: "智能体服务" },
+  { title: "工具测试", icon: Operation },
+  { title: "调用日志", icon: Notebook },
+  { title: "用户管理", icon: User },
+  { title: "权限配置", icon: SetUp },
+  { title: "API Token", icon: Key },
+  { title: "审计日志", icon: Document },
+  { title: "修改密码", icon: Lock },
 ];
 const modal = ref(""),
   sample = ref(false),
@@ -155,6 +208,7 @@ onMounted(async () => {
   try {
     await Promise.all([refresh(), discover()]);
     if (domains.value.length) await load(domains.value[0].domain);
+    else if (!isAdmin.value) navigate(4);
   } finally {
     starting.value = false;
   }
@@ -208,16 +262,20 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             /> </ElSelect
           ><ElButton
             :icon="Plus"
+            v-if="isAdmin"
             aria-label="新建领域"
             title="新建领域"
             @click="start()"
           />
         </div>
         <nav>
-          <template
-            v-for="i in [0, 1, 8, 2, 3, 5, 6, 9, 4, 10, 11, 12, 7]"
-            :key="i"
-            ><div v-if="nav[i].group" class="group">{{ nav[i].group }}</div>
+          <template v-for="i in order" :key="i"
+            ><div
+              v-if="nav[i].group || (!isAdmin && (i === 4 || i === 20))"
+              class="group"
+            >
+              {{ nav[i].group || (i === 4 ? "知识管理" : "个人设置") }}
+            </div>
             <button
               :disabled="!model.domain && !globalTab(i)"
               :class="{ active: (model.domain || globalTab(i)) && tab === i }"
@@ -262,7 +320,13 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             :title="model.iconName"
             :style="{ color: model.iconColor }"
             >{{
-              globalTab(tab) ? "全局知识" : model.domain || "本体建模"
+              tab >= 18
+                ? "系统管理"
+                : tab >= 15
+                  ? "智能体服务"
+                  : globalTab(tab)
+                    ? "全局知识"
+                    : model.domain || "本体建模"
             }}</strong
           >
           <template v-if="model.domain && !globalTab(tab)">
@@ -270,7 +334,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             <ElTag :type="live ? 'success' : 'info'" round>{{
               live ? "在线 v" + live : "未发布"
             }}</ElTag>
-            <div v-if="tab !== 8" class="row push actions">
+            <div v-if="tab !== 8 && manager" class="row push actions">
               <ElButton
                 text
                 :icon="Clock"
@@ -287,7 +351,8 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
                 "
                 >模型 JSON</ElButton
               >
-              <ElButton :icon="Finished" @click="check">检查映射</ElButton
+              <ElButton v-if="isAdmin" :icon="Finished" @click="check"
+                >检查映射</ElButton
               ><ElButton @click="save(false)">保存草稿</ElButton
               ><ElButton type="primary" :icon="Promotion" @click="save(true)"
                 >发布</ElButton
@@ -308,18 +373,24 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             }}</small>
             <div id="tools" class="row push"></div>
           </div>
-          <ModelEditor v-if="tab < 2" :key="tab" />
+          <Reviews v-if="tab === 13" />
+          <Tools v-else-if="tab === 15 || tab === 16" :key="tab" />
+          <Members v-else-if="tab === 19 && !isAdmin" /><Governance
+            v-else-if="tab >= 14"
+            :key="tab"
+          />
+          <ModelEditor v-else-if="tab < 2 && manager" :key="tab" />
           <ElEmpty
             v-else-if="!live && (tab === 2 || tab === 5)"
             description="请先发布模型"
           />
           <Browse v-else-if="tab === 2" :key="'browse' + live" />
           <Graph v-else-if="tab === 5" :key="'graph' + live" />
-          <Pages v-else-if="tab === 6" :key="'pages' + !!revision" />
+          <Pages v-else-if="tab === 6 && isAdmin" :key="'pages' + !!revision" />
           <Generator v-else-if="tab === 8" />
           <Collection v-else-if="tab >= 10" :key="tab" />
           <Discovery v-else-if="tab === 4 || tab === 9" :key="tab" />
-          <CatalogPanel v-else :key="'catalog' + tab" />
+          <CatalogPanel v-else-if="isAdmin" :key="'catalog' + tab" />
         </div>
         <div class="welcome" v-else-if="!starting">
           <ElIcon :size="50"><Share /></ElIcon>

@@ -32,6 +32,16 @@ class WorkspaceTest {
     db = context.getBean(JdbcTemplate.class);
   }
 
+  @BeforeEach
+  void authenticate() {
+    Access.scope.set(context.getBean(Visibility.class).load("admin"));
+  }
+
+  @AfterEach
+  void cleanup() {
+    Access.scope.remove();
+  }
+
   @AfterAll
   static void stop() {
     if (context != null) context.close();
@@ -180,5 +190,63 @@ class WorkspaceTest {
             .orElseThrow()
             .state());
     sources.delete(s.id(), s.revision());
+  }
+
+  @Test
+  void expiredCredentialIsRejectedByTheRealTransport() throws Exception {
+    var accounts = context.getBean(Accounts.class);
+    var token = accounts.token(new Accounts.Token("admin", "expiry", 1));
+    var port = context.getEnvironment().getProperty("local.server.port");
+    var client = java.net.http.HttpClient.newHttpClient();
+    var request =
+        java.net.http.HttpRequest.newBuilder(
+                java.net.URI.create("http://127.0.0.1:" + port + "/api/mcp/ontology"))
+            .header("Content-Type", "application/json")
+            .header("Authorization", "Bearer " + token.get("token"))
+            .POST(
+                java.net.http.HttpRequest.BodyPublishers.ofString(
+                    """
+                    {"jsonrpc":"2.0","id":1,"method":"ping"}
+                    """))
+            .build();
+    assertEquals(
+        200,
+        client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode());
+    db.update(
+        "update oc_api_token set expires_at=? where id=?",
+        java.time.OffsetDateTime.now().minusSeconds(10),
+        UUID.fromString(token.get("id")));
+    assertEquals(
+        401,
+        client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode());
+  }
+
+  @Test
+  void toolContractRejectsBadArguments() {
+    var tools = new OntologyTools();
+    var json = context.getBean(ObjectMapper.class);
+    assertEquals(9, tools.list().size());
+    assertNotNull(tools.validationError("ontology_get_object", json.readTree("{}")));
+    assertNotNull(
+        tools.validationError(
+            "ontology_search",
+            json.readTree(
+                """
+                {"search_query":"n","max_results":11}
+                """)));
+    assertNotNull(
+        tools.validationError(
+            "ontology_create_page",
+            json.readTree(
+                """
+                {"title":"Draft","content":"body","domain":"hr","publish":true}
+                """)));
+    assertNull(
+        tools.validationError(
+            "ontology_query_objects",
+            json.readTree(
+                """
+{"domain":"hr","object_type":"Person","filters":[{"property":"name","operator":"EQ","value":"abc"}]}
+""")));
   }
 }

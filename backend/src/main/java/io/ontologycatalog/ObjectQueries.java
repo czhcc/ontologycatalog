@@ -52,18 +52,36 @@ class ObjectQueries {
   }
 
   Result list(String domain, String type, String property, String value, int limit, int offset) {
+    require((property == null) == (value == null), "property 和 value 需同时提供");
+    return query(
+        domain,
+        type,
+        property == null ? List.of() : List.of(new Filter(property, value)),
+        limit,
+        offset,
+        false);
+  }
+
+  record Filter(String property, String value) {}
+
+  Result query(
+      String domain, String type, List<Filter> filters, int limit, int offset, boolean byId) {
+    Access.me().read(domain);
     paging(limit, offset);
     var snapshot = catalog.load(domain, true, null);
 
     ObjectType o = snapshot.model().object(type);
+    Access.me().object(o);
     validator.check(new Model(domain, null, List.of(o), List.of()));
     var params = new ArrayList<Object>();
     String statement = "SELECT * FROM " + project(o) + " obj";
-    if (property != null || value != null) {
+    for (var filter : filters) {
+      var property = byId ? o.key() : filter.property();
+      var value = filter.value();
       require(property != null && value != null, "property 和 value 需同时提供");
       if (!o.key().equals(property))
         require(!MappingValidator.blank(o.property(property).table()), "未映射的属性无法过滤");
-      statement += " WHERE obj." + quote(property) + "::text=?";
+      statement += (params.isEmpty() ? " WHERE obj." : " AND obj.") + quote(property) + "::text=?";
       params.add(value);
     }
     params.add(limit);
@@ -76,6 +94,7 @@ class ObjectQueries {
   }
 
   Result traverse(String domain, String type, String name, String id, int limit, int offset) {
+    Access.me().read(domain);
     paging(limit, offset);
     var snapshot = catalog.load(domain, true, null);
     Model m = snapshot.model();
@@ -94,6 +113,8 @@ class ObjectQueries {
       links.add(m.link(l.sourceLink()));
       links.add(m.link(l.targetLink()));
     }
+    names.forEach(n -> Access.me().object(m.object(n)));
+    Access.check(Access.me().table(l.table()));
     validator.check(
         new Model(
             domain,

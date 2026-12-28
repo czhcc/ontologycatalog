@@ -2,9 +2,9 @@
 
 可从 PostgreSQL 表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
-本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。支持[知识采集与统一检索](#知识采集与统一检索)，可从 Markdown、CSV、PostgreSQL 注释和外部 API 获取知识，审核后发布。
+本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。支持[知识采集与统一检索](#知识采集与统一检索)，可从 Markdown、CSV、PostgreSQL 注释和外部 API 获取知识，审核后发布。外部智能体可以通过[本体 MCP 服务](#本体-mcp-服务与权限治理)使用 9 个受权限保护的工具。
 
-**默认登录为 `admin` / `123456`**。本地单管理员模式。启动前可通过环境变量 `OC_ADMIN_USER`、`OC_ADMIN_PASSWORD` 覆盖。请在实际使用前更改默认密码。系统没有多用户授权和行列级权限，建议保持默认回环地址，只连接允许该管理员读取的业务数据。
+**初始管理员为 `admin` / `123456`**。第一次初始化用户表时可通过 `OC_ADMIN_USER` 和 `OC_ADMIN_PASSWORD` 指定。登录后请从左侧「修改密码」更换默认口令。用户已入库后，重启及更改环境变量不会重置密码。默认只监听回环地址，远程接入前请配置 HTTPS。
 
 ## 快速启动
 
@@ -27,7 +27,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 [application.yml](backend/src/main/resources/application.yml) 默认启用 [application-local.yml](backend/src/main/resources/application-local.yml)，也可显式指定 `--spring.profiles.active=local`。H2 数据文件位于**启动进程的工作目录**下的 `data/ontologycatalog.mv.db`，重启请沿用同一目录。备份前先停止应用。H2 保存本体、版本、知识片段、来源快照、同步记录、索引、映射和标签。切换配置库不会自动复制两个库之间的内容。
 
-**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。
+**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。
 
 ## 前端独立开发
 
@@ -51,7 +51,7 @@ pnpm dev
 
 独立部署时将 `dist/` 的内容发布到站点根目录，并配置 Web 服务器将 `/api` 原路径转发到后端。开发和预览代理只在 Vite 运行时生效。
 
-## 五阶段功能
+## 六阶段功能
 
 | 阶段 | 工作台操作 | 保存和发布规则 |
 | --- | --- | --- |
@@ -60,12 +60,110 @@ pnpm dev
 | 三 · 图谱与资产 | 全域视图支持自动布局、平移、缩放、图层切换、详情和关系编辑，资产视图显示表字段与标签归属 | 图谱以发布版本为准。Schema 标签由表继承，标签键匹配领域的 `tagKey`。标签只写入配置库，不改业务表 |
 | 四 · 本体生成与数据映射 | 按 Schema 选表，确认对象、属性、外键和多对多关系，查看未发布关系图和新增映射 | 分析与预览不写库。保存前复核版本、表结构和生成结果，仅追加新增项。手动发布后才能在线查询 |
 | 五 · 知识采集与治理 | 左侧导航、管理员登录、知识源与片段、同步监控、晋升、统一检索和可选片段图层 | 同步只维护采集记录。晋升生成草稿并保留来源快照，人工发布后成为正式知识 |
+| 六 · 智能体及权限治理 | 用户与领域授权、API Token、MCP 工具测试、知识审核、反馈与审计 | 访问遵循调用者权限。业务对象只读，智能体新增知识进入草稿，正式版由人工发布 |
 
 逻辑关系可用 `@<UUID>` 引用其他领域已发布的对象类型。跨领域引用用于表达语义，实例遍历仍需本领域的物理关系映射。负责人为说明信息，公理文本可保存和导出，当前没有推理引擎。Markdown 预览支持标题、粗体和列表等基础格式。
 
+## 本体 MCP 服务与权限治理
+
+第六阶段让外部智能体按账号权限使用本体。工作台和 MCP 共用领域、页面和资产访问规则。MCP 可检索知识、查询业务对象、创建独立知识草稿和记录反馈，不执行任意 SQL，不修改业务数据，不发布知识。无需配置大模型。
+
+![MCP 服务和工具目录](docs/screenshots/mcp-service.png)
+
+### 创建账号并授权
+
+1. 管理员打开「系统管理 → 用户管理」，新建用户或智能体账号，设置至少 8 位的密码。编辑账号可停用、重置密码或调整角色。为避免误操作，当前账号不能在此编辑自身。
+2. 点击用户行的「配置权限」。为目标领域选择权限，勾选需要读取的 Schema 或表，再选择允许调用的 MCP 工具。三个授权维度分别检查。角色限制领域授权上限，未授予领域权限的用户不能通过该领域读取对象。
+3. 例如人事助手需要查询 `Person`，应授权 `hr` 领域、`hr.people` 和 `hr.contact`，并勾选对应查询工具。若需遍历项目关系，还需 `hr.members` 和 `hr.projects`。Schema 授权包含其下将来新增的表。
+4. 在「API Token」生成凭证，选择用途和有效天数（1 至 365 天）。普通用户只能为自己签发，管理员可为其他启用账号签发。明文只显示一次，配置库保存摘要。撤销立即生效。修改密码、编辑或停用账号会使其已有会话和 Token 失效。仅调整授权时，下一次请求读取新权限。
+
+| 角色 | 领域权限上限与工作范围 |
+| --- | --- |
+| 系统管理员 ADMIN | 所有领域、账号、资产授权、采集、智能体工具及日志。保留原工作台的直接发布入口 |
+| 领域管理员 DOMAIN_MANAGER | 在获得管理权限的领域维护模型、发布、导出，分配非管理员成员的领域权限。不能给其他人分配管理级别、业务表或 MCP 工具 |
+| 知识审核员 CURATOR | 查看领域草稿、退回、审核发布 |
+| 知识编辑员 EDITOR | 新建、编辑自己的知识草稿并提交审核 |
+| 普通用户 VIEWER | 按授权查询已发布定义、知识和业务数据 |
+| 智能体账号 AGENT | 领域权限上限为编辑。外部客户端使用专属 MCP Token，按工具授权访问 |
+
+![用户管理](docs/screenshots/users.png)
+
+![领域、表与工具授权](docs/screenshots/permissions.png)
+
+![API Token](docs/screenshots/tokens.png)
+
+正式知识页的可见性由领域决定，无权限的资产链接和物理映射会隐藏。非管理员仅能检索已授权来源领域内、关联表全部可读的片段。未绑定领域的知识源由管理员管理。对象实例和关系遍历检查全部参与表，缺少任何一张表的授权时拒绝整次查询。知识正文是人工编写的自由文本，系统不会自动识别其中的敏感信息。发布前请审核正文。业务库使用一个受限的 PostgreSQL 只读连接，未实现行级权限或字段脱敏。
+
+### 连接 MCP 客户端
+
+将 `OC_MCP_TOKEN` 设为签发的凭证。下例使用环境变量，避免把真实凭证保存在仓库中。
+
+```sh
+curl -fsS http://127.0.0.1:8080/api/mcp/ontology \
+  -H "Authorization: Bearer $OC_MCP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+端点采用无状态 Streamable HTTP，每次 POST 发送一个 JSON-RPC 2.0 请求，响应为 JSON。支持 `initialize`、`notifications/initialized`、`ping`、`tools/list` 和 `tools/call`。Bearer Token 仅用于该 MCP 端点。工作台使用登录会话与 `X-OC-Request: 1`。管理员在「工具测试」中可选用普通账号的实际权限，调用会记录身份和结果。对创建草稿与提交反馈的测试会真实写入配置库。
+
+| 工具 | 主要参数与结果 |
+| --- | --- |
+| `ontology_list_domains` | 可见领域和分页标记，支持 page_size、page_token |
+| `ontology_search` | search_query、max_results（1 至 10）。返回发布页面摘要、可见片段、来源、排名、版本和 partial |
+| `ontology_get_asset_info` | asset_type 为 catalog、schema、table、knowledge_page。asset_id 可填 business、hr、hr.people 或页面 UUID |
+| `ontology_create_page` | domain、title、content，可选链接、同义词与 request_id。只创建独立草稿，相同调用者可携带相同 UUID 重试原请求 |
+| `ontology_submit_feedback` | 记录 user_question、search_query、citations、feedback、outcome |
+| `ontology_get_object_type` | 按 domain、object_type 读取线上对象、映射和关系 |
+| `ontology_query_objects` | 支持最多 16 个 EQ 条件，按 AND 组合。limit 默认 50、最大 200，支持 offset |
+| `ontology_get_object` | 根据 object_id 查询主键，返回零条或一条业务记录 |
+| `ontology_get_related_objects` | 通过 relationship 正向或反向遍历，支持外键、中间表和关系对象 |
+
+例如查询研发部员工，以下为载入人员示例后的请求体。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "ontology_query_objects",
+    "arguments": {
+      "domain": "hr",
+      "object_type": "Person",
+      "filters": [{"property": "deptId", "operator": "EQ", "value": "D1"}],
+      "limit": 20
+    }
+  }
+}
+```
+
+![工具测试](docs/screenshots/mcp-test.png)
+
+### 审核与反馈
+
+在「知识审核」中按创建人、标题或正文查找可见的独立知识草稿。创建者或审核人员提交后，审核员核对原发布版本、当前正文和来源。退回时必须填写意见，作者修改后可重新提交。通过后写入新发布版本并更新索引。对象、属性和关系说明仍随领域模型发布。
+
+![知识审核](docs/screenshots/reviews.png)
+
+「知识反馈」保存调用者主动提交的问题、引用和评价。请勿在反馈中填写凭证或敏感业务数据。「调用日志」只记录调用者、工具名、耗时和结果。「审计日志」记录管理操作和测试身份切换。各列表显示最近 200 条记录。
+
+![知识反馈](docs/screenshots/feedback.png)
+
+![MCP 调用日志](docs/screenshots/mcp-log.png)
+
+![系统审计](docs/screenshots/audit.png)
+
+### 检索与移植范围
+
+- [OntologyTools.java](backend/src/main/java/io/ontologycatalog/OntologyTools.java) 从 [Unity Catalog 的工具定义和校验](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/server/src/main/java/io/unitycatalog/server/mcp/OntologyTools.java) 移植，适配 Jackson 3 并增加四个对象工具。[McpProtocol.java](backend/src/main/java/io/ontologycatalog/McpProtocol.java) 将上游 JSON-RPC 处理适配到 Spring MVC。[KnowledgeAccess.java](backend/src/main/java/io/ontologycatalog/KnowledgeAccess.java) 连接现有目录、检索、草稿和对象服务。
+- [Access.java](backend/src/main/java/io/ontologycatalog/Access.java) 参考上游 KnowledgeReadFilter、PageFilterQuery，使用本地用户、角色和授权表。审核、反馈入库和业务数据读取属于本项目的扩展。API 不承诺完整 UC 资源名与字段兼容。
+- 检索通过 SQL 分别选择页面和片段候选 ID，再加载候选内容与词项进行评分。默认每类上限 2000，使用 `OC_SEARCH_CANDIDATE_CAP` 调整（1 至 10000）。返回 `partial=true` 时已经截断，total 仅代表当前结果集，应缩小范围后重试。中文子串仍需对正文等字段做匹配。实时业务表与字段使用 PostgreSQL 元数据，独立于上述候选上限。
+
 ## 知识采集与统一检索
 
-从左侧「知识采集」开始。**知识源**维护一份完整清单，**知识片段**随外部数据更新，**正式知识**由管理员审核发布。领域选择器只切换建模上下文。知识源、导入、任务、片段和统一检索可跨领域使用。
+从左侧「知识采集」开始。**知识源**维护一份完整清单，**知识片段**随外部数据更新，**正式知识**由授权人员审核发布。领域选择器只切换建模上下文。知识源、导入、任务、片段和统一检索可跨领域使用。
 
 ### 1. 登录并准备数据
 
@@ -324,6 +422,7 @@ curl -fsS -b "$COOKIE" 'http://127.0.0.1:8080/api/domains/hr/objects/Department/
 - `python3 demo/generation.py` 使用六张演示表，检查候选生成、预览隔离、冲突、手工命名保留、增量重跑和实际关系查询。成功后清理临时领域。
 - `python3 demo/knowledge.py` 验证知识源、解析、同步、删除保护、晋升、检索、来源快照和清理。使用独立的演示实例，需包含上述表和字段注释。
 - `python3 demo/browser.py` 在已发布 `hr` 领域且没有同名测试来源或页面的演示实例执行浏览器验收。需要 Python Playwright 与 Chromium。可指定 `OC_CHROMIUM` 可执行路径和已有的截图目录 `OC_SHOTS`。保留示例来源、片段及发布记录。
+- 第六阶段在独立演示库中运行 `python3 demo/governance.py` 和 `python3 demo/search_limit.py`，需 Python 3.12、httpx 与 MCP Python SDK 1.x。前置条件为已发布的 hr 人员示例、在岗人员统计口径页面及同义词 active。另在无同名账号的演示库中运行 `python3 demo/governance_browser.py`，需要 Playwright 和 Chromium。脚本会创建测试用户、凭证、审核和业务示例记录，请勿在生产库执行。详见[第六阶段 28 项验收记录](docs/stage-06-acceptance.md)。
 - 详见[第五阶段 22 项验收记录](docs/stage-05-acceptance.md)。
 - 各脚本读取 `OC_ADMIN_USER`、`OC_ADMIN_PASSWORD`，默认请求 `http://127.0.0.1:8080`，可用 `OC_TEST_URL` 指定服务地址。
 
@@ -362,7 +461,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 ## 存储与代码
 
 - [V5](backend/src/main/resources/db/migration/V5__knowledge_sync.sql) 和 [V6](backend/src/main/resources/db/migration/V6__snippets.sql) 改编自 Unity Catalog ontology 的 V45 至 V54 相关建表脚本。[SyncRepository](backend/src/main/java/io/ontologycatalog/SyncRepository.java) 参考[上游同步事务和状态语义](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/server/src/main/java/io/unitycatalog/server/persist/knowledge/SyncRepository.java)，使用 Spring 事务和按来源加锁。空清单和失败记录提供额外的清理保护。
-- [Connectors](backend/src/main/java/io/ontologycatalog/Connectors.java) 在 Java 中改写[上游 Markdown 和 CSV 解析规则](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/ai/knowledge/src/unitycatalog/knowledge/connectors)，使用浏览器上传文件，按需采集 PostgreSQL 注释。[Promotion](backend/src/main/java/io/ontologycatalog/Promotion.java) 将片段和晋升快照放在同一草稿保存事务中。[KnowledgeSearch](backend/src/main/java/io/ontologycatalog/KnowledgeSearch.java) 复用现有分词和排序，合并已发布页面、片段与实时资产。现阶段候选合并和中文子串匹配在应用内存中进行，适合本地中小规模知识库。
+- [Connectors](backend/src/main/java/io/ontologycatalog/Connectors.java) 在 Java 中改写[上游 Markdown 和 CSV 解析规则](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/ai/knowledge/src/unitycatalog/knowledge/connectors)，使用浏览器上传文件，按需采集 PostgreSQL 注释。[Promotion](backend/src/main/java/io/ontologycatalog/Promotion.java) 将片段和晋升快照放在同一草稿保存事务中。[KnowledgeSearch](backend/src/main/java/io/ontologycatalog/KnowledgeSearch.java) 复用现有分词和排序，合并已发布页面、片段与实时资产。数据库先筛选页面与片段的候选 ID，应用在限定范围内评分排序。
 
 
 - [OntologyDerivation](backend/src/main/java/io/ontologycatalog/OntologyDerivation.java) 将 Unity Catalog 的 [derive_ontology.py](https://github.com/unitycatalog/unitycatalog/blob/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf/ai/knowledge/src/unitycatalog/knowledge/generators/derive_ontology.py) 中的单数化、命名和引用推导规则移植到 Java。[GenerationMetadata](backend/src/main/java/io/ontologycatalog/GenerationMetadata.java) 读取 PostgreSQL 目录，[GenerationDraft](backend/src/main/java/io/ontologycatalog/GenerationDraft.java) 在副本上组装多来源、关联表和关系对象映射，复用已有校验、草稿和发布流程。生成无需 Python 服务、LLM 或额外配置表。
@@ -383,11 +482,21 @@ curl -fsS -b "$COOKIE" http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 
 ## REST 接口
 
-路径前缀为 `/api`。先调用 `POST /api/session` 获取会话 Cookie，所有写操作（包括登录）需发送 `X-OC-Request: 1`，登录示例见[本地演示](#本地演示)。模型请求体见 [example.json](fronted/src/example.json)。
+以下工作台接口路径前缀为 `/api`。MCP 的 Bearer 调用见上文。先调用 `POST /api/session` 获取会话 Cookie，所有写操作（包括登录）需发送 `X-OC-Request: 1`，登录示例见[本地演示](#本地演示)。模型请求体见 [example.json](fronted/src/example.json)。
 
 | 方法与路径 | 用途 |
 | --- | --- |
 | GET、POST、DELETE /session | 当前会话、用户名密码登录、退出。30 分钟无操作后过期 |
+| GET、POST /governance/users | 用户列表、创建或编辑账号 |
+| POST /governance/password | 修改当前用户密码，需重新登录 |
+| GET、PUT /governance/grants/{name} | 领域、资产、工具授权 |
+| GET、PUT /governance/members/{domain} | 领域管理员查看成员及调整指定用户领域权限 |
+| GET、POST /governance/tokens | 列出凭证元数据或签发一次性可见的凭证 |
+| DELETE /governance/tokens/{id} | 撤销指定 Token |
+| GET /governance/logs/{kind} | 管理员查询 calls、audit、feedback |
+| GET /reviews | 本人及可审核的草稿与审核记录 |
+| POST /reviews/{id} | 传入 domain、revision、action 和 comment，操作为 SUBMITTED、RETURNED 或 PUBLISHED |
+| POST /mcp/ontology | MCP JSON-RPC 请求 |
 | GET、POST /knowledge/sources | 来源列表和新建。必填 name、kind、enabled |
 | PUT、DELETE /knowledge/sources/{id} | 更新携带 revision，删除使用 expected 参数 |
 | POST /knowledge/sources/{id}/preview | 文件数组。每项含 name、text 和可选的 updated 时间，注释采集传空数组 |

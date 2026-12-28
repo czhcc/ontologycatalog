@@ -8,7 +8,11 @@ import org.springframework.web.bind.annotation.*;
 class PageSearch {
   private final NamedParameterJdbcTemplate db;
 
-  PageSearch(NamedParameterJdbcTemplate db) {
+  private final KnowledgeSearch unified;
+
+  PageSearch(NamedParameterJdbcTemplate db, KnowledgeSearch unified) {
+    this.unified = unified;
+
     this.db = db;
   }
 
@@ -25,6 +29,12 @@ class PageSearch {
   List<Hit> search(@PathVariable String domain, @RequestParam String q) {
     List<String> terms = KnowledgeTokenizer.queryTokens(q);
     Model.require(!terms.isEmpty() && terms.size() <= 24, "请提供 1 至 24 个检索词");
+    Access.me().read(domain);
+    if (!Access.me().admin()) {
+      return unified.search(q, "PAGES", domain, null, null, null, 0, 100).items().stream()
+          .map(h -> new Hit(h.id(), h.type(), h.title(), h.column(), h.parent(), null, null))
+          .toList();
+    }
     Map<UUID, Hit> hits = new HashMap<>();
     List<KeywordRanker.Posting> postings =
         db.query(

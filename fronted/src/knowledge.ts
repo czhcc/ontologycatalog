@@ -46,6 +46,7 @@ export interface Hit extends Item {
   parent?: string;
 }
 export interface Results {
+  partial?: boolean;
   items: Hit[];
   total: number;
 }

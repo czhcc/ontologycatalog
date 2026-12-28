@@ -45,6 +45,8 @@ import {
   replace,
 } from "./workspace";
 import Origins from "./Origins.vue";
+import { isAdmin } from "./workspace";
+const partial = ref(false);
 const snippets = tab.value === 9;
 const fromTable = selection.value.startsWith("table:")
   ? selection.value.slice(6)
@@ -83,6 +85,7 @@ async function search(n = 1) {
     });
     const r = await request<Results>(api + "/search?" + query);
     if (token !== serial) return;
+    partial.value = !!r.partial;
     items.value = r.items;
     total.value = r.total;
     page.value = n;
@@ -165,7 +168,7 @@ async function save() {
   }
 }
 onMounted(async () => {
-  list.value = await request<Source[]>(sources);
+  if (isAdmin.value) list.value = await request<Source[]>(sources);
   await search();
   if (snippets && selection.value.startsWith("id:"))
     hit.value = await request<Hit>(
@@ -223,6 +226,7 @@ onMounted(async () => {
           ><ElOption v-for="(v, k) of types" :key="k" :value="k" :label="v"
         /></ElSelect>
         <ElSelect
+          v-if="isAdmin"
           v-model="source"
           placeholder="全部知识源"
           clearable
@@ -284,7 +288,8 @@ onMounted(async () => {
             types[h.type]
           }}</ElTag>
         </button>
-        <ElPagination
+        <small v-if="partial">仅显示部分候选，请缩小检索范围</small
+        ><ElPagination
           v-if="total > 12"
           layout="prev, pager, next"
           :pager-count="5"
@@ -305,7 +310,7 @@ onMounted(async () => {
           }}</ElTag
           ><small>{{ types[hit.type] }}</small>
           <ElButton
-            v-if="hit.source"
+            v-if="hit.source && isAdmin"
             type="primary"
             class="push"
             :icon="Promotion"
@@ -313,7 +318,11 @@ onMounted(async () => {
             @click="begin"
             >晋升为草稿</ElButton
           >
-          <ElButton v-else class="push" :icon="TopRight" @click="open(hit)"
+          <ElButton
+            v-else-if="isAdmin"
+            class="push"
+            :icon="TopRight"
+            @click="open(hit)"
             >查看定义</ElButton
           >
         </div>
@@ -351,6 +360,7 @@ onMounted(async () => {
               type="primary"
               v-for="t in hit.tables"
               :key="t"
+              :disabled="!isAdmin"
               @click="navigate(3, t)"
               >{{ t }}</ElButton
             >
@@ -363,7 +373,7 @@ onMounted(async () => {
           rel="noopener noreferrer"
           >打开原始文档 ↗</a
         >
-        <Origins v-if="!hit.source" :id="hit.id" />
+        <Origins v-if="isAdmin && !hit.source" :id="hit.id" />
       </article>
     </div>
     <article v-else-if="!loading">

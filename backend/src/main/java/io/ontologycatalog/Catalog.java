@@ -40,13 +40,17 @@ class Catalog {
   }
 
   List<Map<String, Object>> domains() {
-    return db.queryForList(
-        """
+    return db
+        .queryForList(
+            """
 select d.domain_id as domain,d.tag_key,d.subtitle,d.description,d.icon_name,d.icon_color,d.draft, max(r.revision) as revision,
        max(r.revision) filter (where r.published) as live
 from uc_domains d join oc_revision r on d.id=r.domain_id
 group by d.domain_id,d.tag_key,d.subtitle,d.description,d.icon_name,d.icon_color,d.draft order by d.domain_id
-""");
+""")
+        .stream()
+        .filter(d -> Access.me().can((String) d.get("domain"), 1))
+        .toList();
   }
 
   List<Map<String, Object>> history(String domain) {
