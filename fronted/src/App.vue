@@ -222,7 +222,11 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
 </script>
 <template>
   <ElConfigProvider :locale="zhCn">
-    <div class="workspace" :inert="busy">
+    <div
+      class="workspace"
+      :inert="busy || starting"
+      :aria-busy="busy || starting"
+    >
       <div v-if="menu" class="shade" @click="menu = false" />
       <aside class="sidebar" :class="{ opened: menu }">
         <div class="brand">
@@ -308,7 +312,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
         <div class="connection">
           <i :class="{ online: tables.length }" />{{
             tables.length
-              ? "PostgreSQL · " + tables.length + " 张表"
+              ? "JDBC · " + tables.length + " 张表"
               : "逻辑建模 · 未连接业务表"
           }}
         </div>
@@ -403,7 +407,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
         <div class="welcome" v-else-if="!starting">
           <ElIcon :size="50"><Share /></ElIcon>
           <h1>创建业务领域和本体</h1>
-          <p>先定义对象与关系，绑定 PostgreSQL 表后即可浏览真实业务数据。</p>
+          <p>先定义对象与关系，绑定 JDBC 业务表后即可浏览真实业务数据。</p>
           <ElButton type="primary" :icon="Plus" @click="start()"
             >新建领域</ElButton
           ><ElButton @click="start(true)">载入人员示例</ElButton>

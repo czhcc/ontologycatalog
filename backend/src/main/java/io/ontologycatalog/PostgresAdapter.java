@@ -1,13 +1,9 @@
 package io.ontologycatalog;
 
 import static io.ontologycatalog.Model.*;
-import static io.ontologycatalog.Postgres.quote;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import io.ontologycatalog.Postgres.Field;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -16,44 +12,22 @@ final class PostgresAdapter implements BusinessAdapter {
     return "POSTGRESQL";
   }
 
-  public String url(String host, int port, String db) {
-    return "jdbc:postgresql://" + host + ":" + port + "/" + db;
-  }
-
   public Session open(
       String code, String url, String user, String password, List<String> schemas, int size) {
     return new Reader(code, url, user, password, schemas, size);
   }
 
-  private static final class Reader implements Session {
-    private final HikariDataSource pool;
-    private final List<String> schemas;
-    private final JdbcTemplate sql;
-
+  private static final class Reader extends JdbcReader {
     Reader(String code, String url, String user, String password, List<String> schemas, int size) {
-      this.schemas = schemas;
-      require(url.startsWith("jdbc:postgresql:"), "业务源必须为 PostgreSQL");
-      HikariConfig config = new HikariConfig();
-      config.setPoolName("oc-business-" + code);
-      config.setJdbcUrl(url);
-      config.setUsername(user);
-      config.setPassword(password);
-      config.setMaximumPoolSize(size);
-      config.addDataSourceProperty("connectTimeout", "4");
-      config.addDataSourceProperty("socketTimeout", "25");
-      config.addDataSourceProperty("readOnlyMode", "always");
-      config.setMinimumIdle(0);
-      config.setConnectionTimeout(5000);
-      config.setReadOnly(true);
-      config.setInitializationFailTimeout(-1);
-      config.setConnectionInitSql("SET search_path TO pg_catalog");
-      pool = new HikariDataSource(config);
-      sql = new JdbcTemplate(pool);
-      sql.setQueryTimeout(20);
+      super("POSTGRESQL", "org.postgresql.Driver", code, url, user, password, schemas, size);
     }
 
-    public void close() {
-      pool.close();
+    public boolean nativeJoins() {
+      return true;
+    }
+
+    public String text(String name) {
+      return identifier(name) + "::text";
     }
 
     public List<String> available() {
@@ -94,16 +68,6 @@ final class PostgresAdapter implements BusinessAdapter {
                   r.getBoolean(5),
                   r.getString(6)),
           String.join(",", schemas));
-    }
-
-    public List<Map<String, Object>> query(String statement, Object... params) {
-      return sql.queryForList(statement, params);
-    }
-
-    public String table(String path) {
-      int dot = path.indexOf('.');
-      require(dot > 0 && schemas.contains(path.substring(0, dot)), "数据表不在允许的 schema 中");
-      return quote(path.substring(0, dot)) + "." + quote(path.substring(dot + 1));
     }
   }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, computed } from "vue";
 import {
   ElButton,
   ElDialog,
@@ -20,16 +20,22 @@ import { sourceOf } from "./sources";
 type Config = {
   code: string;
   name: string;
-  driver: string;
-  host: string;
-  port: number;
-  database: string;
+  databaseType: string;
+  jdbcUrl: string;
+  driverClassName: string;
   username: string;
   password?: string;
   schemas: string[];
   poolSize: number;
   enabled: boolean;
   revision: number;
+};
+type Driver = {
+  databaseType: string;
+  label: string;
+  driverClassName: string;
+  template: string;
+  installed: boolean;
 };
 type Status = {
   config: Config;
@@ -38,6 +44,26 @@ type Status = {
   tables: number;
 };
 const api = "/api/data-sources";
+const drivers = ref<Driver[]>([]);
+function profile(id?: string) {
+  return drivers.value.find((d) => d.databaseType === id);
+}
+const selected = computed(() => profile(form.value?.databaseType));
+function clearScope() {
+  available.value = [];
+  if (form.value) form.value.schemas = [];
+  notice.value = error.value = "";
+}
+function selectType(id: string) {
+  const driver = profile(id),
+    x = form.value;
+  if (!driver || !x) return;
+  x.driverClassName = driver.driverClassName;
+  x.jdbcUrl = driver.template;
+  x.enabled = driver.installed;
+  x.password = "";
+  clearScope();
+}
 const rows = ref<Status[]>([]),
   form = ref<Config>(),
   visible = ref(false),
@@ -49,7 +75,12 @@ const labels = { ONLINE: "已连接", OFFLINE: "连接异常", DISABLED: "已停
 async function load() {
   busy.value = true;
   try {
-    rows.value = await request<Status[]>(api);
+    const [types, connections] = await Promise.all([
+      request<Driver[]>(api + "/types"),
+      request<Status[]>(api),
+    ]);
+    drivers.value = types;
+    rows.value = connections;
     await discover();
   } finally {
     busy.value = false;
@@ -64,10 +95,9 @@ function edit(x?: Config) {
     : {
         code: "",
         name: "",
-        driver: "POSTGRESQL",
-        host: "",
-        port: 5432,
-        database: "",
+        databaseType: "",
+        jdbcUrl: "",
+        driverClassName: "",
         username: "",
         password: "",
         schemas: [],
@@ -75,6 +105,10 @@ function edit(x?: Config) {
         enabled: true,
         revision: 0,
       };
+  if (!x && drivers.value[0]) {
+    form.value.databaseType = drivers.value[0].databaseType;
+    selectType(form.value.databaseType);
+  }
   visible.value = true;
 }
 async function submit(test = false) {
@@ -90,7 +124,7 @@ async function submit(test = false) {
       );
       available.value = result.schemas;
       notice.value =
-        "连接成功 · 可用 Schema " +
+        "连接成功 · 可用范围 " +
         result.schemas.length +
         " 个，已选范围内可读 " +
         result.tables +
@@ -147,7 +181,11 @@ function browse(code: string) {
 <template>
   <Teleport defer to="#tools"
     ><ElButton :icon="Refresh" :disabled="busy" @click="load">刷新状态</ElButton
-    ><ElButton type="primary" :icon="Plus" @click="edit()"
+    ><ElButton
+      type="primary"
+      :icon="Plus"
+      @click="edit()"
+      :disabled="busy || !drivers.length"
       >新增数据源</ElButton
     ></Teleport
   >
@@ -160,19 +198,20 @@ function browse(code: string) {
       >
     </div>
     <p>
-      每个连接独立设置 Schema
-      范围和连接池。保存后即可在对象类型、关系类型和知识采集中使用。
+      按数据库类型选择 JDBC
+      驱动，配置连接地址、访问范围和连接池。业务表可用于本体建模和知识采集。
     </p>
     <div v-if="rows.length" class="scroll">
       <table class="sources">
         <thead>
           <tr>
             <th>数据源 / 编码</th>
-            <th>连接地址</th>
-            <th>Schema</th>
-            <th>状态</th>
-            <th>可读表</th>
-            <th>操作</th>
+            <th width="13%">数据库类型</th>
+            <th width="25%">JDBC URL</th>
+            <th width="10%">访问范围</th>
+            <th width="9%">状态</th>
+            <th width="7%">可读表</th>
+            <th width="235">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -190,12 +229,11 @@ function browse(code: string) {
               </div>
             </td>
             <td>
-              {{ managed ? x.host + ":" + x.port : "由 oc.source 配置"
-              }}<small>{{
-                managed
-                  ? x.database + " · 连接池 " + x.poolSize
-                  : "PostgreSQL · 只读"
-              }}</small>
+              {{ profile(x.databaseType)?.label || x.databaseType
+              }}<small>连接池 {{ x.poolSize }} · 只读</small>
+            </td>
+            <td class="jdbc-url" :title="x.jdbcUrl">
+              {{ managed ? x.jdbcUrl : "由 oc.source 配置" }}
             </td>
             <td>
               <ElTag v-for="s in x.schemas" :key="s" type="info">{{ s }}</ElTag>
@@ -242,13 +280,13 @@ function browse(code: string) {
     <ElEmpty
       v-else
       :description="
-        busy ? '正在检查连接…' : '尚未配置业务数据源，请新增 PostgreSQL 连接'
+        busy ? '正在检查连接…' : '尚未配置业务数据源，请新增 JDBC 连接'
       "
     />
   </article>
   <ElDialog
     v-model="visible"
-    width="650"
+    width="min(720px, 94vw)"
     :title="form?.revision ? '编辑业务数据源' : '新增业务数据源'"
     destroy-on-close
     :close-on-click-modal="false"
@@ -265,23 +303,48 @@ function browse(code: string) {
           placeholder="例如 payroll，保存后不可更改"
       /></label>
       <label
-        >主机<ElInput v-model.trim="form.host" placeholder="主机名或 IPv4 地址"
-      /></label>
+        >数据库类型
+        <ElSelect
+          v-model="form.databaseType"
+          aria-label="数据库类型"
+          :disabled="!!form.revision"
+          @change="selectType"
+          placeholder="选择数据库类型"
+          filterable
+        >
+          <ElOption
+            v-for="d in drivers"
+            :key="d.databaseType"
+            :value="d.databaseType"
+            :label="d.label"
+            ><span>{{ d.label }}</span
+            ><small style="float: right">{{
+              d.installed ? "已安装" : "未安装驱动"
+            }}</small></ElOption
+          >
+        </ElSelect></label
+      >
       <label
-        >PostgreSQL 端口<ElInputNumber
-          v-model="form.port"
-          :min="1"
-          :max="65535"
+        >JDBC 驱动类<ElInput
+          v-model="form.driverClassName"
+          readonly
+          aria-label="JDBC 驱动类"
       /></label>
-      <label
-        >数据库<ElInput v-model.trim="form.database" placeholder="数据库名称"
-      /></label>
-      <label
-        >连接池上限<ElInputNumber v-model="form.poolSize" :min="1" :max="32"
+      <small class="wide unavailable" v-if="!selected?.installed"
+        >服务端未安装此驱动。可以先保存停用的连接，安装驱动并重启后再测试、启用。</small
+      >
+      <label class="wide"
+        >JDBC URL<ElInput
+          v-model.trim="form.jdbcUrl"
+          :placeholder="selected?.template || 'jdbc:…'"
+          aria-label="JDBC URL"
+          @input="clearScope"
+          autocomplete="off"
       /></label>
       <label
         >用户名<ElInput
           v-model.trim="form.username"
+          @input="clearScope"
           placeholder="只读账号"
           autocomplete="off"
       /></label>
@@ -293,7 +356,7 @@ function browse(code: string) {
           :placeholder="form.revision ? '留空保留原密码' : '数据库密码'"
       /></label>
       <label class="wide"
-        >允许访问的 Schema<ElSelect
+        >允许访问的 Schema / Catalog<ElSelect
           v-model="form.schemas"
           filterable
           multiple
@@ -303,11 +366,15 @@ function browse(code: string) {
           @change="notice = ''"
           ><ElOption v-for="s in available" :key="s" :value="s" /></ElSelect
       ></label>
-      <div class="wide row">
-        <ElSwitch v-model="form.enabled" active-text="启用连接" /><small
-          class="push"
-          >PostgreSQL · 只读</small
-        >
+      <label
+        >连接池上限<ElInputNumber v-model="form.poolSize" :min="1" :max="32"
+      /></label>
+      <div class="row" style="align-self: end">
+        <ElSwitch
+          v-model="form.enabled"
+          :disabled="!selected?.installed && !form.enabled"
+          active-text="启用连接"
+        /><small class="push">只读访问</small>
       </div>
       <div
         v-if="notice || error"
@@ -321,7 +388,10 @@ function browse(code: string) {
     </div>
     <template #footer
       ><div class="row">
-        <ElButton :icon="Connection" :disabled="busy" @click="submit(true)"
+        <ElButton
+          :icon="Connection"
+          :disabled="busy || !selected?.installed"
+          @click="submit(true)"
           >测试连接</ElButton
         ><ElButton class="push" @click="visible = false" :disabled="busy"
           >取消</ElButton
@@ -344,6 +414,17 @@ function browse(code: string) {
 .dbform .el-input-number {
   width: 100%;
 }
+.scroll .sources {
+  min-width: 1020px;
+}
+.jdbc-url {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: #415971;
+}
+.unavailable {
+  color: #9d5500;
+}
 .sources td {
   padding: 20px 10px;
 }
@@ -361,5 +442,10 @@ function browse(code: string) {
 }
 .sources td:last-child {
   white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .dbform {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

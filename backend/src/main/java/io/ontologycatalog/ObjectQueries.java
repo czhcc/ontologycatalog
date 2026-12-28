@@ -82,7 +82,7 @@ class ObjectQueries {
     return pg.reading(
         () -> {
           validator.check(new Model(domain, null, List.of(o), List.of()));
-          if (Postgres.codes(List.of(o), List.of()).size() > 1)
+          if (pg.needsMerge(Postgres.codes(List.of(o), List.of())))
             return new Result(
                 snapshot.revision(), type, federated.list(o, filters, byId, null, limit, offset));
           var params = new ArrayList<Object>();
@@ -144,7 +144,7 @@ class ObjectQueries {
           ObjectType left = m.object(l.from()), right = m.object(l.to());
           ObjectType start = forward ? left : right, target = forward ? right : left;
           require(start.name().equals(type), "关系方向与对象类型不匹配");
-          if (Postgres.codes(sub.objects(), links).size() > 1)
+          if (pg.needsMerge(Postgres.codes(sub.objects(), links)))
             return new Result(
                 snapshot.revision(),
                 target.name(),

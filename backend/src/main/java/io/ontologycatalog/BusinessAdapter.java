@@ -9,8 +9,6 @@ interface BusinessAdapter {
   Session open(
       String code, String url, String user, String password, List<String> schemas, int size);
 
-  String url(String host, int port, String database);
-
   interface Session extends AutoCloseable, FieldCatalog {
     List<String> available();
 
@@ -19,6 +17,18 @@ interface BusinessAdapter {
     List<Map<String, Object>> query(String sql, Object... params);
 
     String table(String path);
+
+    default boolean nativeJoins() {
+      return false;
+    }
+
+    default String identifier(String name) {
+      return Postgres.quote(name);
+    }
+
+    default String text(String name) {
+      return "cast(" + identifier(name) + " as varchar)";
+    }
 
     void close();
   }

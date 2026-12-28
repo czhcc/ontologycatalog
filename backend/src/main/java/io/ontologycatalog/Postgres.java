@@ -142,6 +142,18 @@ final class Postgres implements FieldCatalog {
     return "\"" + name.replace("\"", "\"\"") + "\"";
   }
 
+  boolean needsMerge(Set<String> codes) {
+    return codes.size() > 1 || codes.size() == 1 && !session(codes.iterator().next()).nativeJoins();
+  }
+
+  String identifier(String path, String name) {
+    return session(code(path)).identifier(name);
+  }
+
+  String text(String path, String name) {
+    return session(code(path)).text(name);
+  }
+
   String table(String path) {
     return reading(() -> session(code(path)).table(path.substring(path.indexOf(':') + 1)));
   }

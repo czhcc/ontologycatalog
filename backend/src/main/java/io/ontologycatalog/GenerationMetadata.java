@@ -44,7 +44,7 @@ class GenerationMetadata {
     return Arrays.asList(JSON.readValue((String) a, String[].class));
   }
 
-  private static String logical(String type) {
+  static String logical(String type) {
     try {
       return MappingValidator.logicalType(type);
     } catch (IllegalArgumentException unsupported) {

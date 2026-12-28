@@ -48,15 +48,32 @@ with sync_playwright() as pw:
     else:
         nav("数据源管理")
         t.get_by_text("薪酬中心", exact=True).first.wait_for()
+    if not empty:
+        snap("data-sources")
     click("新增数据源")
-    t.locator(".dbform .el-input-number input").first.fill("55432")
+    types = t.locator(".dbform .el-select").first
+    types.click()
+    dropdown = t.locator(".el-select-dropdown:visible")
+    expect(dropdown).to_contain_text("PostgreSQL")
+    expect(dropdown).to_contain_text("H2 (TCP)")
+    if not empty:
+        snap("source-types")
+    dropdown.get_by_text("MySQL", exact=True).click()
+    expect(t.get_by_role("textbox", name="JDBC URL")).to_have_value("jdbc:mysql://localhost:3306/business")
+    expect(t.get_by_role("textbox", name="JDBC 驱动类")).to_have_value("com.mysql.cj.jdbc.Driver")
+    if t.locator(".dbform .unavailable").is_visible():
+        expect(t.get_by_role("button", name="测试连接")).to_be_disabled()
+    pick(types, "H2 (TCP)")
+    expect(t.get_by_role("textbox", name="JDBC 驱动类")).to_have_value("org.h2.Driver")
+    expect(t.get_by_role("textbox", name="JDBC URL")).to_have_value("jdbc:h2:tcp://localhost:9092/business")
+    pick(types, "PostgreSQL")
+    t.get_by_role("textbox", name="JDBC URL").fill("jdbc:postgresql://127.0.0.1:55432/business")
     for hint, value in [("例如 薪酬中心", "人事主数据"), ("例如 payroll", "directory"),
-                        ("主机名或 IPv4", "127.0.0.1"), ("数据库名称", "business"),
                         ("只读账号", "oc_reader"), ("数据库密码", "demo-read")]:
         t.get_by_placeholder(hint).fill(value)
     click("测试连接")
     t.get_by_text("连接成功").first.wait_for()
-    pick(t.locator(".dbform .el-select"), "hr")
+    pick(t.locator(".dbform .el-select").last, "hr")
     t.locator(".el-dialog__title:visible").click()
     click("测试连接")
     t.get_by_text("可读 6 张表").first.wait_for()
@@ -81,7 +98,6 @@ with sync_playwright() as pw:
         print("PASS unconfigured -> create source -> bind key -> publish -> read")
         browser.close()
         sys.exit(0)
-    snap("data-sources")
     row.get_by_text("删除").click()
     click("确认删除")
     expect(row).to_have_count(0)

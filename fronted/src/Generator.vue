@@ -292,7 +292,7 @@ onMounted(fetchTables);
         :description="
           loading
             ? '正在读取元数据…'
-            : '没有可读的 PostgreSQL 业务表，请检查数据源与 Schema。'
+            : '没有可读的 JDBC 业务表，请检查数据源与 Schema。'
         "
         ><ElButton @click="navigate(23)">配置数据源</ElButton
         ><ElButton @click="fetchTables">重新读取</ElButton></ElEmpty
@@ -427,7 +427,7 @@ onMounted(fetchTables);
                   <thead>
                     <tr>
                       <th>字段</th>
-                      <th>PG 类型</th>
+                      <th>字段类型</th>
                       <th>属性类型</th>
                       <th>注释</th>
                     </tr>
@@ -546,7 +546,7 @@ onMounted(fetchTables);
         <template v-if="step === 2">
           <div class="row">
             <h2>按表选择属性</h2>
-            <small>字段类型由 PostgreSQL 决定，保留已有映射与注释。</small>
+            <small>字段类型由业务库决定，保留已有映射与注释。</small>
             <ElSelect
               class="push"
               style="width: 240px"

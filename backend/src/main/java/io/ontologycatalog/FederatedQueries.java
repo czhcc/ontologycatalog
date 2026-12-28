@@ -1,7 +1,6 @@
 package io.ontologycatalog;
 
 import static io.ontologycatalog.Model.*;
-import static io.ontologycatalog.Postgres.quote;
 
 import io.ontologycatalog.ObjectQueries.Filter;
 import java.util.*;
@@ -18,7 +17,7 @@ final class FederatedQueries {
   }
 
   private static void bounded(int n) {
-    require(n <= MAX, "跨库候选键超过 " + MAX + "，请缩小查询范围");
+    require(n <= MAX, "合并候选键超过 " + MAX + "，请缩小查询范围");
   }
 
   private static int compare(Object a, Object b) {
@@ -27,11 +26,27 @@ final class FederatedQueries {
     return a.toString().compareTo(b.toString());
   }
 
-  private static String within(String col, Collection<?> ids) {
-    return quote(col)
-        + "::text IN ("
+  private String within(String table, String col, Collection<?> ids) {
+    return pg.text(table, col)
+        + " IN ("
         + String.join(",", Collections.nCopies(ids.size(), "?"))
         + ")";
+  }
+
+  // Keep IN lists within common JDBC driver and database parameter limits.
+  private List<Map<String, Object>> select(Source source, String sql, Collection<String> ids) {
+    String table = source.table();
+    if (ids == null) return pg.query(table, sql);
+    var result = new ArrayList<Map<String, Object>>();
+    var values = List.copyOf(ids);
+    for (int first = 0; first < values.size(); first += 500) {
+      var batch = values.subList(first, Math.min(first + 500, values.size()));
+      result.addAll(
+          pg.query(
+              table, sql + " where " + within(table, source.column(), batch), batch.toArray()));
+      bounded(result.size());
+    }
+    return result;
   }
 
   private Set<String> matching(String table, String key, String column, String value) {
@@ -40,15 +55,14 @@ final class FederatedQueries {
         pg.query(
             table,
             "select distinct "
-                + quote(key)
+                + pg.identifier(table, key)
                 + " as k from "
                 + pg.table(table)
                 + " where "
-                + quote(column)
-                + "::text=? and "
-                + quote(key)
-                + " is not null limit "
-                + (MAX + 1),
+                + pg.text(table, column)
+                + "=? and "
+                + pg.identifier(table, key)
+                + " is not null",
             value)) ids.add(r.get("k").toString());
     bounded(ids.size());
     return ids;
@@ -81,15 +95,8 @@ final class FederatedQueries {
     Map<String, Object> keys = new HashMap<>();
     for (var s : o.sources()) {
       String sql =
-          "select "
-              + quote(s.column())
-              + " as k from "
-              + pg.table(s.table())
-              + (allowed == null ? "" : " where " + within(s.column(), allowed))
-              + " limit "
-              + (MAX + 1);
-      for (var row :
-          pg.query(s.table(), sql, allowed == null ? new Object[0] : allowed.toArray())) {
+          "select " + pg.identifier(s.table(), s.column()) + " as k from " + pg.table(s.table());
+      for (var row : select(s, sql, allowed)) {
         Object key = row.get("k");
         keys.put(key.toString(), key);
         bounded(keys.size());
@@ -112,20 +119,20 @@ final class FederatedQueries {
     for (var s : o.sources()) {
       var cols = new StringJoiner(", ");
       for (Property p : o.properties())
-        if (s.table().equals(p.table())) cols.add(quote(p.column()) + " AS " + quote(p.name()));
+        if (s.table().equals(p.table()))
+          cols.add(
+              pg.identifier(s.table(), p.column()) + " AS " + pg.identifier(s.table(), p.name()));
       if (cols.length() == 0) continue;
       String sql =
           "select "
-              + quote(s.column())
+              + pg.identifier(s.table(), s.column())
               + " as "
-              + quote(o.key())
+              + pg.identifier(s.table(), o.key())
               + ","
               + cols
               + " from "
-              + pg.table(s.table())
-              + " where "
-              + within(s.column(), page.keySet());
-      for (var row : pg.query(s.table(), sql, page.keySet().toArray()))
+              + pg.table(s.table());
+      for (var row : select(s, sql, page.keySet()))
         page.get(row.get(o.key()).toString()).putAll(row);
     }
     return List.copyOf(page.values());

@@ -2,6 +2,7 @@ package io.ontologycatalog;
 
 import static io.ontologycatalog.Model.*;
 
+import com.fasterxml.jackson.annotation.*;
 import java.util.*;
 import org.springframework.boot.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,10 +16,12 @@ class DataSources implements ApplicationRunner {
   record Input(
       String code,
       String name,
-      String driver,
-      String host,
-      int port,
-      String database,
+      @JsonAlias("driver") String databaseType,
+      String driverClassName,
+      String jdbcUrl,
+      @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String host,
+      @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) Integer port,
+      @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String database,
       String username,
       @com.fasterxml.jackson.annotation.JsonProperty(
               access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
@@ -27,6 +30,23 @@ class DataSources implements ApplicationRunner {
       int poolSize,
       boolean enabled,
       long revision) {
+    // Accept V15 PostgreSQL payloads, but never combine two connection descriptions.
+    public Input {
+      if (host != null || port != null && port != 0 || database != null) {
+        require(
+            "POSTGRESQL".equals(databaseType)
+                && jdbcUrl == null
+                && host != null
+                && port != null
+                && database != null
+                && host.matches("[a-zA-Z0-9.-]+")
+                && database.matches("[\\p{L}0-9_-]+"),
+            "请使用一个完整 JDBC URL");
+        jdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + database;
+      }
+      if (schemas == null) schemas = List.of();
+    }
+
     @Override
     public String toString() {
       return "Business source " + code;
@@ -44,6 +64,7 @@ class DataSources implements ApplicationRunner {
   private final Identities ids;
   private final SourceSecrets secrets;
   private final Postgres pg;
+  private final JdbcDrivers registry;
   private final Map<String, BusinessAdapter> adapters = new HashMap<>();
 
   DataSources(
@@ -52,7 +73,9 @@ class DataSources implements ApplicationRunner {
       Identities ids,
       SourceSecrets secrets,
       Postgres pg,
+      JdbcDrivers registry,
       List<BusinessAdapter> drivers) {
+    this.registry = registry;
     this.db = db;
     this.tx = tx;
     this.ids = ids;
@@ -69,10 +92,12 @@ class DataSources implements ApplicationRunner {
                 new Input(
                     r.getString("code"),
                     r.getString("display_name"),
-                    r.getString("driver"),
-                    r.getString("host"),
-                    r.getInt("port"),
-                    r.getString("database_name"),
+                    r.getString("database_type"),
+                    r.getString("driver_class_name"),
+                    r.getString("jdbc_url"),
+                    null,
+                    null,
+                    null,
                     r.getString("login_name"),
                     null,
                     List.of(r.getString("allowed_schemas").split(",")),
@@ -92,9 +117,19 @@ class DataSources implements ApplicationRunner {
   }
 
   private BusinessAdapter.Session open(Input x, String password) {
-    var d = adapters.get(x.driver);
-    return d.open(
-        x.code, d.url(x.host, x.port, x.database), x.username, password, x.schemas, x.poolSize);
+    var type = registry.resolve(x.databaseType, x.driverClassName, x.jdbcUrl, true);
+    var adapter = adapters.get(x.databaseType);
+    if (adapter != null)
+      return adapter.open(x.code, x.jdbcUrl, x.username, password, x.schemas, x.poolSize);
+    return new JdbcReader(
+        x.databaseType,
+        type.driverClassName(),
+        x.code,
+        x.jdbcUrl,
+        x.username,
+        password,
+        x.schemas,
+        x.poolSize);
   }
 
   private long count(List<Postgres.Field> fields) {
@@ -110,6 +145,11 @@ class DataSources implements ApplicationRunner {
     }
   }
 
+  @GetMapping("/types")
+  List<JdbcDrivers.Type> types() {
+    return registry.types();
+  }
+
   @GetMapping
   List<Status> list() {
     List<Status> out = new ArrayList<>();
@@ -120,8 +160,10 @@ class DataSources implements ApplicationRunner {
                   "default",
                   "默认业务库",
                   "POSTGRESQL",
+                  "org.postgresql.Driver",
                   null,
-                  0,
+                  null,
+                  null,
                   null,
                   null,
                   null,
@@ -142,34 +184,21 @@ class DataSources implements ApplicationRunner {
     require(
         x.code != null && x.code.matches("[a-z][a-z0-9_-]{0,31}") && !x.code.equals("default"),
         "编码须为小写字母开头的 1–32 位英文、数字、横线或下划线，default 为保留编码");
-    require(adapters.containsKey(x.driver), "不支持的数据库驱动");
+    registry.resolve(x.databaseType, x.driverClassName, x.jdbcUrl, testing || x.enabled);
     require(x.name != null && !x.name.isBlank() && x.name.length() <= 128, "请填写数据源名称");
-    require(
-        x.host != null
-            && x.host.matches("[A-Za-z0-9][A-Za-z0-9.-]{0,254}")
-            && x.port > 0
-            && x.port <= 65535,
-        "主机名或端口无效");
-    require(
-        x.database != null
-            && x.database.matches("[\\p{L}0-9_-]{1,128}")
-            && x.username != null
-            && !x.username.isBlank()
-            && x.username.length() <= 128,
-        "数据库或用户名无效");
+    require(x.username != null && !x.username.isBlank() && x.username.length() <= 128, "请填写数据库用户名");
     require(x.poolSize >= 1 && x.poolSize <= 32, "连接池大小须为 1–32");
     require(
         x.schemas != null
             && (testing || !x.schemas.isEmpty())
             && x.schemas.size() <= 128
+            && new HashSet<>(x.schemas).size() == x.schemas.size()
             && x.schemas.stream()
                 .allMatch(
-                    s ->
-                        s != null
-                            && !s.isBlank()
-                            && s.matches("[^.,:*]{1,63}")
-                            && !s.startsWith("pg_")
-                            && !s.equals("information_schema")),
+                    ns ->
+                        JdbcMetadata.safe(ns)
+                            && (!"POSTGRESQL".equals(x.databaseType)
+                                || !ns.startsWith("pg_") && !ns.equals("information_schema"))),
         "请指定可读的业务 Schema");
     if (x.password != null && !x.password.isEmpty()) {
       require(x.password.length() <= 4096, "密码过长");
@@ -178,10 +207,12 @@ class DataSources implements ApplicationRunner {
     require(previous != null && x.revision == previous.config.revision, "请填写数据库密码");
     var p = previous.config;
     require(
-        p.driver.equals(x.driver)
-            && p.host.equals(x.host)
-            && p.port == x.port
-            && p.database.equals(x.database)
+        p.databaseType.equals(x.databaseType)
+            && p.jdbcUrl.equals(x.jdbcUrl)
+            && p.driverClassName.equals(
+                registry
+                    .resolve(x.databaseType, x.driverClassName, x.jdbcUrl, false)
+                    .driverClassName())
             && p.username.equals(x.username),
         "变更连接地址或账号后请重新填写密码");
     return secrets.open(x.code, previous.ciphertext);
@@ -190,12 +221,12 @@ class DataSources implements ApplicationRunner {
   private Probe probe(Input x, String password) {
     try (var session = open(x, password)) {
       var available = session.available();
-      require(available.containsAll(x.schemas), "指定的 Schema 不存在或缺少 USAGE 权限");
+      require(available.containsAll(x.schemas), "指定的 Schema 或 Catalog 不存在或不可访问");
       return new Probe(available, count(session.fields()));
     } catch (IllegalArgumentException invalid) {
       throw invalid;
     } catch (RuntimeException unavailable) {
-      throw invalid("连接测试失败，请检查主机、端口、数据库、账号和权限");
+      throw invalid("连接测试失败，请检查 JDBC URL、账号和访问权限");
     }
   }
 
@@ -220,10 +251,9 @@ class DataSources implements ApplicationRunner {
     if (create
         ? before != null || x.revision != 0
         : before == null || x.revision != before.config.revision) throw new Catalog.Conflict();
-    if (before != null
-        && x.password != null
-        && !x.password.isEmpty()
-        && !x.driver.equals(before.config.driver)) throw invalid("已有数据源不能更换驱动");
+    if (before != null && !before.config.databaseType.equals(x.databaseType))
+      throw invalid("已有连接不可更改数据库类型，请新建数据源");
+    var type = registry.resolve(x.databaseType, x.driverClassName, x.jdbcUrl, x.enabled);
     String password = validate(x, before, false);
     if (x.enabled) probe(x, password);
     String encrypted = secrets.seal(x.code, password);
@@ -233,14 +263,13 @@ class DataSources implements ApplicationRunner {
           if (create)
             db.update(
                 "insert into"
-                    + " oc_business_source(code,display_name,driver,host,port,database_name,login_name,encrypted_password,allowed_schemas,pool_size,enabled,revision)"
-                    + " values(?,?,?,?,?,?,?,?,?,?,?,1)",
+                    + " oc_business_source(code,display_name,database_type,driver_class_name,jdbc_url,login_name,encrypted_password,allowed_schemas,pool_size,enabled,revision)"
+                    + " values(?,?,?,?,?,?,?,?,?,?,1)",
                 x.code,
                 x.name,
-                x.driver,
-                x.host,
-                x.port,
-                x.database,
+                x.databaseType,
+                type.driverClassName(),
+                x.jdbcUrl,
                 x.username,
                 encrypted,
                 String.join(",", x.schemas),
@@ -248,13 +277,12 @@ class DataSources implements ApplicationRunner {
                 x.enabled);
           else if (db.update(
                   "update oc_business_source set"
-                      + " display_name=?,driver=?,host=?,port=?,database_name=?,login_name=?,encrypted_password=?,allowed_schemas=?,pool_size=?,enabled=?,revision=revision+1"
+                      + " display_name=?,database_type=?,driver_class_name=?,jdbc_url=?,login_name=?,encrypted_password=?,allowed_schemas=?,pool_size=?,enabled=?,revision=revision+1"
                       + " where code=? and revision=?",
                   x.name,
-                  x.driver,
-                  x.host,
-                  x.port,
-                  x.database,
+                  x.databaseType,
+                  type.driverClassName(),
+                  x.jdbcUrl,
                   x.username,
                   encrypted,
                   String.join(",", x.schemas),

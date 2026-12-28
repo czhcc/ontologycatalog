@@ -153,7 +153,7 @@ onMounted(async () => {
           <ElTable :data="asset.fields"
             ><ElTableColumn prop="column" label="字段" /><ElTableColumn
               prop="type"
-              label="PG 类型" /><ElTableColumn label="非空唯一键"
+              label="字段类型" /><ElTableColumn label="非空唯一键"
               ><template #default="{ row }"
                 ><ElTag v-if="row.key" type="warning"
                   ><ElIcon><Key /></ElIcon> 是</ElTag

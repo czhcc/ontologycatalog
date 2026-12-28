@@ -43,7 +43,7 @@ class MappingValidator {
         require(key.key(), "主键须为非空、单列唯一键 " + s.table() + "." + s.column());
         require(keyType(key.type()), "不支持此主键类型");
         String previous = keys.putIfAbsent(o.name(), key.type());
-        require(previous == null || previous.equals(key.type()), "多表主键 PostgreSQL 类型不一致");
+        require(previous == null || previous.equals(key.type()), "多表主键类型不一致");
       }
       Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
       names.add(o.key());

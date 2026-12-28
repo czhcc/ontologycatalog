@@ -431,9 +431,7 @@ function selectFiles(event: Event) {
                 @change="selectFiles"
               />
             </label>
-            <p v-else>
-              读取允许访问的 PostgreSQL 业务表和字段注释，不采集业务行。
-            </p>
+            <p v-else>读取允许访问的 JDBC 业务表和字段注释，不采集业务行。</p>
             <div class="row">
               <ElButton
                 :loading="waiting"

@@ -9,7 +9,7 @@
   </parent>
   <artifactId>ontologycatalog</artifactId>
   <name>Ontology Catalog</name>
-  <description>Unity Catalog typed pages with live PostgreSQL object and link mappings</description>
+  <description>Unity Catalog typed pages with live JDBC object and link mappings</description>
   <properties>
     <java.version>21</java.version>
     <skipFrontend>false</skipFrontend>

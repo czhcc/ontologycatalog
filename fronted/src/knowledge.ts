@@ -3,7 +3,7 @@ export const api = "/api/knowledge";
 export const kinds = {
   MARKDOWN: "Markdown 文档",
   CSV_GLOSSARY: "CSV 术语表",
-  POSTGRES_METADATA: "PostgreSQL 注释",
+  POSTGRES_METADATA: "JDBC 表与字段注释",
   API: "外部 API",
 };
 export const types = {

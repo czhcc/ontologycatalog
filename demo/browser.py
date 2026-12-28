@@ -47,7 +47,7 @@ with sync_playwright() as pw:
             dialog = page.get_by_role("dialog")
             select(dialog.locator(".el-select").first, kind)
             select(dialog.locator(".el-select").nth(1), "hr")
-            if kind == "PostgreSQL":
+            if kind == "JDBC":
                 select(dialog.locator(".el-select").nth(2), "default")
             if file:
                 page.locator("#source-url").fill("https://example.org/hr")
@@ -77,7 +77,7 @@ with sync_playwright() as pw:
         assert page.request.get(url + "/api/domains/hr?live=true").ok
         collect("人力资源管理规范", "Markdown", "personnel.md", "人员、任职与项目成员的统计规则")
         collect("人力资源业务术语", "CSV", "glossary.csv", "指标定义、业务同义词与对应数据表")
-        collect("业务库字段说明", "PostgreSQL", None, "从 PostgreSQL 采集表和字段注释")
+        collect("业务库字段说明", "JDBC", None, "从 PostgreSQL 采集表和字段注释")
         nav("知识源管理")
         wait("业务库字段说明")
         snap("knowledge-sources")

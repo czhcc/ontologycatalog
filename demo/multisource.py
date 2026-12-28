@@ -12,8 +12,8 @@ domain = "staff"
 base = "/domains/" + domain
 obj = base + "/objects/Person"
 pay = "payroll:hr.people"
-db = dict(code="payroll", name="薪酬中心", driver="POSTGRESQL", host="127.0.0.1",
-          port=55432, database="payroll", username="oc_reader", password="demo-read",
+db = dict(code="payroll", name="薪酬中心", databaseType="POSTGRESQL", driverClassName="org.postgresql.Driver",
+          jdbcUrl="jdbc:postgresql://127.0.0.1:55432/payroll", username="oc_reader", password="demo-read",
           schemas=["hr"], poolSize=3, enabled=True, revision=0)
 
 
@@ -50,8 +50,9 @@ def check(note):
 def exercise():
     assert "hr.people" in {f["table"] for f in call("/tables")}
     assert "hr" in call(api+"/test", dict(db, schemas=[]))["schemas"]
-    for invalid in (dict(port=0), dict(driver="H2"), dict(host="bad?param"),
-                    dict(database="does_not_exist"), dict(schemas=["no_usage"]), dict(code="default")):
+    for invalid in (dict(jdbcUrl="jdbc:postgresql://localhost:0/business"), dict(databaseType="H2"),
+                    dict(jdbcUrl="jdbc:postgresql://localhost/business?password=bad"),
+                    dict(jdbcUrl="jdbc:postgresql://127.0.0.1:55432/does_not_exist"), dict(schemas=["no_usage"]), dict(code="default")):
         call(api+"/test", dict(db, **invalid), status=400)
     check("connection test, driver, schema and address checks")
     call(api, db)
@@ -59,10 +60,10 @@ def exercise():
     record = next(s for s in call(api) if s["config"]["code"] == "payroll")
     x = record["config"]
     assert record["tables"] == 3 and "password" not in x and x["revision"] == 1
-    call(api+"/test", dict(x, database="business"), status=400)
+    call(api+"/test", dict(x, jdbcUrl="jdbc:postgresql://127.0.0.1:55432/business"), status=400)
     call(api+"/payroll", dict(x, poolSize=4), "PUT")
     call(api+"/payroll", x, "PUT", 409)
-    call(api, dict(db, code="temporary", database="business"))
+    call(api, dict(db, code="temporary", jdbcUrl="jdbc:postgresql://127.0.0.1:55432/business"))
     assert len(call("/generation/tables?source=temporary")) == 6
     call(api+"/temporary?expected=1", method="DELETE")
     # Referenced only from an unpublished draft, without ACL, tags or live links.
