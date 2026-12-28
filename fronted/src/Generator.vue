@@ -76,10 +76,16 @@ const blocked = computed(
       !!model.value.tagKey ||
       !!model.value.iconColor),
 );
+import { sourceOptions, sourceOf } from "./sources";
+const code = ref("");
+const options = computed(() => sourceOptions(tables.value.map((t) => t.table)));
+const scoped = computed(() =>
+  tables.value.filter((t) => !code.value || sourceOf(t.table) === code.value),
+);
 const schema = (t: Table) => t.table.split(".")[0];
-const schemaNames = computed(() => [...new Set(tables.value.map(schema))]);
+const schemaNames = computed(() => [...new Set(scoped.value.map(schema))]);
 const visible = computed(() =>
-  tables.value.filter(
+  scoped.value.filter(
     (t) =>
       (!schemas.value.length || schemas.value.includes(schema(t))) &&
       t.table.toLowerCase().includes(filter.value.toLowerCase()),
@@ -286,8 +292,9 @@ onMounted(fetchTables);
         :description="
           loading
             ? '正在读取元数据…'
-            : '没有可读的 PostgreSQL 业务表，请配置业务连接及 OC_SCHEMAS。'
+            : '没有可读的 PostgreSQL 业务表，请检查数据源与 Schema。'
         "
+        ><ElButton @click="navigate(23)">配置数据源</ElButton
         ><ElButton @click="fetchTables">重新读取</ElButton></ElEmpty
       >
     </article>
@@ -308,9 +315,21 @@ onMounted(fetchTables);
         <template v-if="step === 0">
           <div class="row">
             <h2>业务数据源</h2>
-            <ElTag>PostgreSQL</ElTag
+            <ElSelect
+              style="width: 175px"
+              v-model="code"
+              placeholder="全部数据源"
+              clearable
+              @change="
+                schemas = [];
+                selected = [];
+              "
+              ><ElOption
+                v-for="s in options"
+                :key="s.value"
+                v-bind="s" /></ElSelect
             ><small
-              >已选择 {{ selected.length }} / {{ tables.length }} 张表</small
+              >已选择 {{ selected.length }} / {{ scoped.length }} 张表</small
             >
             <ElSelect
               multiple

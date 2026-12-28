@@ -16,3 +16,4 @@ fronted/dist/
 **/data/*.lock.db
 
 __pycache__/
+**/data/source.key

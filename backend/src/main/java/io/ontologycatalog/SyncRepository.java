@@ -149,6 +149,7 @@ select r.*,s.display_name from uc_knowledge_sync_runs r join uc_knowledge_source
   public Run start(UUID source, long expected) {
     var s = sources.lock(source);
     require(s.enabled(), "知识源已停用");
+    if ("POSTGRES_METADATA".equals(s.kind())) connectors.fields(s);
     if (s.revision() != expected) throw new Catalog.Conflict();
     expire(source);
     db.update(
@@ -331,7 +332,7 @@ failed_count=(select count(*) from oc_sync_errors where run_uuid=?),last_merge_t
     Run run = active(source, number);
     var fields =
         items.stream().anyMatch(i -> i != null && i.tables() != null && !i.tables().isEmpty())
-            ? connectors.fields()
+            ? connectors.fields(sources.get(source))
             : Map.<String, Set<String>>of();
     long deadline = System.nanoTime() + budget.toNanos();
     var results = new ArrayList<Outcome>();

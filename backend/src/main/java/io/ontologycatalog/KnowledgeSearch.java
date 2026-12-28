@@ -84,7 +84,9 @@ class KnowledgeSearch {
         stmt +=
             " and not exists(select 1 from uc_snippet_asset_links l where l.snippet_id=p.id and"
                 + " l.table_name is not null and not exists(select 1 from oc_asset_grant g where"
-                + " g.username=:actor and (g.asset=l.table_name or"
+                + " g.username=:actor and (g.asset=l.table_name or g.asset=case when position(':'"
+                + " in l.table_name)>0 then substring(l.table_name,1,position(':' in"
+                + " l.table_name))||'*' else 'default:*' end or"
                 + " g.asset=substring(l.table_name,1,position('.' in l.table_name)-1))))";
         args.put("actor", a.name());
       }

@@ -27,8 +27,19 @@ import {
   replace,
   load,
 } from "./workspace";
+import { sourceOf, sourceOptions } from "./sources";
 import Picker from "./Picker.vue";
-const assets = ref<Asset[]>([]);
+const all = ref<Asset[]>([]);
+const code = ref(selection.value ? sourceOf(selection.value) : "");
+const choicesBySource = computed(() =>
+  sourceOptions(all.value.map((a) => a.table)),
+);
+const assets = computed(() =>
+  all.value.filter((a) => sourceOf(a.table) === code.value),
+);
+function switchSource() {
+  selection.value = target.value = assets.value[0]?.table || "";
+}
 const asset = computed(
   () =>
     assets.value.find((a) => a.table === selection.value) || assets.value[0],
@@ -48,7 +59,8 @@ const choices = computed(() =>
     : [],
 );
 async function reload() {
-  assets.value = await request<Asset[]>("/api/assets");
+  all.value = await request<Asset[]>("/api/assets");
+  if (!assets.value.length) code.value = choicesBySource.value[0]?.value || "";
   target.value = asset.value?.table || "";
 }
 async function reread() {
@@ -103,7 +115,14 @@ onMounted(async () => {
 <template>
   <template v-if="tab === 3">
     <Teleport defer to="#tools"
-      ><ElButton :icon="Refresh" @click="reread">重新读取</ElButton></Teleport
+      ><Picker
+        v-if="choicesBySource.length"
+        v-model="code"
+        :options="choicesBySource"
+        required
+        style="width: 200px"
+        @change="switchSource"
+      /><ElButton :icon="Refresh" @click="reread">重新读取</ElButton></Teleport
     >
     <div class="split" v-if="asset">
       <aside class="list">
@@ -174,9 +193,9 @@ onMounted(async () => {
       </div>
     </div>
     <article v-else>
-      <ElEmpty
-        description="未发现业务表。配置 OC_SOURCE_URL 和只读用户后重新启动服务。"
-      />
+      <ElEmpty description="未发现业务表，请先配置业务数据源和 Schema。"
+        ><ElButton @click="navigate(23)">配置数据源</ElButton></ElEmpty
+      >
     </article>
   </template>
   <div class="stack" v-else>

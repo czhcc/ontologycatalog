@@ -1,6 +1,6 @@
 # Ontology Catalog
 
-可从 PostgreSQL 表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
+支持[多 PostgreSQL 业务数据源与跨库对象映射](#多数据源管理与动态映射)。可从 PostgreSQL 表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
 本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。支持[知识采集与统一检索](#知识采集与统一检索)，可从 Markdown、CSV、PostgreSQL 注释和外部 API 获取知识，审核后发布。外部智能体可以通过[本体 MCP 服务](#本体-mcp-服务与权限治理)使用 9 个受权限保护的工具。
 
@@ -22,12 +22,55 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 | 运行方式 | 配置库 | 业务数据 | 启动配置 |
 | --- | --- | --- | --- |
 | 离线建模 | H2 文件 | 无 | 默认 `local`，无需环境变量 |
-| 本地建模和查询 | H2 文件 | PostgreSQL | 保留 `local`，仅设置 `OC_SOURCE_URL`、`OC_SOURCE_USER`、`OC_SOURCE_PASSWORD`、`OC_SCHEMAS` |
-| 双 PostgreSQL | PostgreSQL | PostgreSQL | 设置下文两组连接变量，或使用 `demo` 运行演示 |
+| 本地建模和查询 | H2 文件 | PostgreSQL | 保留 `local`，在「数据源管理」新增连接，或设置 `OC_SOURCE_URL`、`OC_SOURCE_USER`、`OC_SOURCE_PASSWORD`、`OC_SCHEMAS` |
+| 双 PostgreSQL | PostgreSQL | PostgreSQL | 通过 `OC_META_*` 配置元数据库并在界面新增业务连接，或使用 `demo` 运行演示 |
 
 [application.yml](backend/src/main/resources/application.yml) 默认启用 [application-local.yml](backend/src/main/resources/application-local.yml)，也可显式指定 `--spring.profiles.active=local`。H2 数据文件位于**启动进程的工作目录**下的 `data/ontologycatalog.mv.db`，重启请沿用同一目录。备份前先停止应用。H2 保存本体、版本、知识片段、来源快照、同步记录、索引、映射和标签。切换配置库不会自动复制两个库之间的内容。
 
-**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。
+**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。
+
+## 多数据源管理与动态映射
+
+**对象类型里没有表可选时**，在「数据源」区域点击「配置数据源」，或从左侧「数据管理 → 数据源管理」进入。只有系统管理员可以管理连接。配置库负责保存本体、授权和加密后的连接信息。H2 和 PostgreSQL 都可以作为配置库，当前业务表适配 PostgreSQL。
+
+1. 选择「新增数据源」，输入名称、唯一编码、主机、端口、数据库和只读账号。主机地址从服务端访问。编码以小写字母开头，支持小写字母、数字、下划线和横线，最长 32 位，保存后不可修改。
+2. 点击「测试连接」，从业务账号可访问的 Schema 中选择要开放的范围。再次测试可查看可读表数。设置连接池上限（1 至 32，默认 5），保存后立即生效。
+3. 在「源表目录」切换连接并检查字段和键。若已连接但表数为 0，检查业务账号的 Schema USAGE、表 SELECT 以及是否为普通表或分区表。新增或变更表后点「重新读取」。
+4. 回到「对象类型 → 绑定表」，依次选择数据源、Schema、表和非空单列唯一键。在「属性映射」为每个属性选择来源表和列。完成后检查映射、发布，在「对象浏览」验证。
+
+![业务连接与只读范围](docs/screenshots/data-sources.png)
+
+![测试 PostgreSQL 连接并限定 Schema](docs/screenshots/source-editor.png)
+
+![切换到薪酬库检查字段与键](docs/screenshots/source-catalog.png)
+
+### 同名业务表与跨库映射
+
+旧配置 `oc.source` 对应保留编码 `default`，仅在配置了 URL 时出现，仍由环境变量或 YAML 维护。原有 `hr.people`、`hr` 授权和历史版本继续指向这个连接。新连接用 `编码:Schema.表` 标识，例如 `payroll:hr.people`。请勿在物理表名或 Schema 名中使用点或冒号。所有连接均使用独立只读连接池。
+
+以下示例使用两个独立的 PostgreSQL 库。在[本地演示](#本地演示)初始化完成后，在隔离演示环境执行一次 `docker compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 < demo/payroll.sql`，创建第二个库。工作台新增 `payroll`，地址 `127.0.0.1:55432`，库名 `payroll`，账号 `oc_reader`，演示密码 `demo-read`，Schema 为 `hr`。截图中另一个 `directory` 连接用于演示动态登记人事库，人员映射只需要原默认库与薪酬库。
+
+| 业务库 | 物理表 | 对象键 personId | 属性映射 |
+| --- | --- | --- | --- |
+| business | `hr.people` | person_id | name ← full_name，deptId ← dept_id |
+| business | `hr.contact` | user_id | email ← email |
+| payroll | `payroll:hr.people` | person_id | grade ← grade，allowance ← allowance |
+
+![跨库人员对象与属性映射](docs/screenshots/multi-mapping.png)
+
+同库查询保留 PostgreSQL 的 FULL OUTER JOIN。跨库查询先在相应业务库执行等值过滤，对多个条件的命中键取交集，再按统一键合并、排序、分页并补齐属性。P1 同时拥有姓名、邮箱和津贴，P4 只有联系方式，P5 只有薪酬档案。缺失值显示为空。外键、独立中间表、关系对象都支持正反向跨库遍历，关系对象保留每条记录的 `$edge`。中间表可以在「关系类型」中单独选择连接。
+
+![人员查询保留仅出现在单个业务库的记录](docs/screenshots/multi-people.png)
+
+- **本体生成**可按数据源和 Schema 筛选，选择「全部数据源」可同时选取多个库的表。切换数据源会清空当前选表。真实外键目标包含数据源编码，跨库关联需人工核对。
+- **知识源管理**中选择「PostgreSQL 注释」并指定业务连接。每个知识源维护一份独立清单，切换业务库时新建知识源，避免覆盖原清单。
+- **权限配置**可授权整个业务库（`payroll:*`、`default:*`）、Schema（`payroll:hr`）或表（`payroll:hr.people`）。查对象需有领域读权限和所有来源表权限，遍历还会检查关系表和端点。MCP 另需工具授权。缺少任一必要来源时拒绝查询，不返回不完整的对象。
+- **停用与删除**会关闭对应连接池。停用保留已有映射，重新启用时复测连接。存在模型或页面历史、知识源、资产引用、标签或权限依赖时，删除被拒绝。编辑时密码留空沿用原值，变更地址、数据库或账号须重新输入密码。
+- **密钥备份**。新增连接的密码用 AES-256-GCM 加密，接口不回显。建议首次保存前由部署环境提供 `OC_SOURCE_KEY`（32 个随机字节的 Base64 编码）。未设置时首次保存生成工作目录下的 `data/source.key`，可用 `OC_SOURCE_KEY_FILE` 指定持久化路径。请将密钥与配置库分开备份，迁移或重启须使用原密钥。环境变量管理的旧连接不会被导入配置库。
+- **运行边界**。本版按单服务实例管理连接池。跨库单个过滤、关联或合并步骤最多处理 10,000 个候选键，超限报错，可按键或更精确的属性条件缩小范围。整数键按数值排序，文本与 UUID 按字符串排序。跨库读取没有分布式一致性快照，适合在线浏览和定向检索。不同库的同名键需具有相同的业务含义和 PostgreSQL 类型。
+
+详见[增强阶段 18 项验收记录](docs/stage-06-multisource-acceptance.md)及[双业务库测试脚本](demo/multisource.py)。
+
 
 ## 前端独立开发
 
@@ -61,6 +104,7 @@ pnpm dev
 | 四 · 本体生成与数据映射 | 按 Schema 选表，确认对象、属性、外键和多对多关系，查看未发布关系图和新增映射 | 分析与预览不写库。保存前复核版本、表结构和生成结果，仅追加新增项。手动发布后才能在线查询 |
 | 五 · 知识采集与治理 | 左侧导航、管理员登录、知识源与片段、同步监控、晋升、统一检索和可选片段图层 | 同步只维护采集记录。晋升生成草稿并保留来源快照，人工发布后成为正式知识 |
 | 六 · 智能体及权限治理 | 用户与领域授权、API Token、MCP 工具测试、知识审核、反馈与审计 | 访问遵循调用者权限。业务对象只读，智能体新增知识进入草稿，正式版由人工发布 |
+| 六 · 多数据源增强 | 连接测试、只读连接池、按库选表、属性与关系映射、注释同步 | 按业务键跨库合并，REST 和 MCP 共用数据源、Schema 与表授权 |
 
 逻辑关系可用 `@<UUID>` 引用其他领域已发布的对象类型。跨领域引用用于表达语义，实例遍历仍需本领域的物理关系映射。负责人为说明信息，公理文本可保存和导出，当前没有推理引擎。Markdown 预览支持标题、粗体和列表等基础格式。
 
@@ -73,7 +117,7 @@ pnpm dev
 ### 创建账号并授权
 
 1. 管理员打开「系统管理 → 用户管理」，新建用户或智能体账号，设置至少 8 位的密码。编辑账号可停用、重置密码或调整角色。为避免误操作，当前账号不能在此编辑自身。
-2. 点击用户行的「配置权限」。为目标领域选择权限，勾选需要读取的 Schema 或表，再选择允许调用的 MCP 工具。三个授权维度分别检查。角色限制领域授权上限，未授予领域权限的用户不能通过该领域读取对象。
+2. 点击用户行的「配置权限」。为目标领域选择权限，勾选需要读取的数据源、Schema 或表，再选择允许调用的 MCP 工具。三个授权维度分别检查。角色限制领域授权上限，未授予领域权限的用户不能通过该领域读取对象。
 3. 例如人事助手需要查询 `Person`，应授权 `hr` 领域、`hr.people` 和 `hr.contact`，并勾选对应查询工具。若需遍历项目关系，还需 `hr.members` 和 `hr.projects`。Schema 授权包含其下将来新增的表。
 4. 在「API Token」生成凭证，选择用途和有效天数（1 至 365 天）。普通用户只能为自己签发，管理员可为其他启用账号签发。明文只显示一次，配置库保存摘要。撤销立即生效。修改密码、编辑或停用账号会使其已有会话和 Token 失效。仅调整授权时，下一次请求读取新权限。
 
@@ -257,7 +301,7 @@ PY
 
 **1. 选择数据表**
 
-选择 `hr` 下的六张表，点击「分析元数据」。可按 Schema 和表名筛选，点击「查看结构」检查字段、注释、索引和外键。业务账号必须具备 Schema 的 USAGE 和表的 SELECT 权限。
+选择 `hr` 下的六张表，点击「分析元数据」。可按数据源、Schema 和表名筛选，点击「查看结构」检查字段、注释、索引和外键。业务账号必须具备 Schema 的 USAGE 和表的 SELECT 权限。
 
 ![选择六张业务表及可用键](docs/screenshots/generate-tables.png)
 
@@ -430,7 +474,7 @@ curl -fsS -b "$COOKIE" 'http://127.0.0.1:8080/api/domains/hr/objects/Department/
 
 ## 接入已有 PostgreSQL 表
 
-若使用 H2 配置库，只设置下文业务连接和 Schema，跳过 `OC_META_*` 变量。若使用 PostgreSQL 配置库，准备独立的空元数据库，允许元数据账号在其中建表和读写。Flyway 在该库运行本项目的迁移，**请勿把元数据库连接指向业务库或已部署的 Unity Catalog 元数据库**。业务连接使用独立的只读账号，只授予所需库的 CONNECT、所需 schema 的 USAGE 和目标表的 SELECT。两个库可以位于不同的服务器。
+若使用 H2 配置库，可直接在界面新增连接，或设置下文的默认业务连接和 Schema，跳过 `OC_META_*` 变量。若使用 PostgreSQL 配置库，准备独立的空元数据库，允许元数据账号在其中建表和读写。Flyway 在该库运行本项目的迁移，**请勿把元数据库连接指向业务库或已部署的 Unity Catalog 元数据库**。业务连接使用独立的只读账号，只授予所需库的 CONNECT、所需 schema 的 USAGE 和目标表的 SELECT。两个库可以位于不同的服务器。
 
 不启用 demo 配置，按[默认配置](backend/src/main/resources/application.yml)设置环境变量。通过运行环境注入 `OC_META_PASSWORD` 和 `OC_SOURCE_PASSWORD`，不要将真实凭据提交到仓库。
 
@@ -456,7 +500,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 | JOIN_TABLE | `hr.members(person_id, project_id)` | 两列分别连接 Person 和 Project，同一对端点去重。反向名 members |
 | OBJECT_BACKED | Employment 通过 employee 和 employer 连接 Person 与 Department | 每次任职独立返回，结果的 `$edge` 含任职编号、岗位和日期。反向名 previousEmployees |
 
-一个业务连接可跨多个 schema。支持普通表和分区表。对象键须为非空、单列唯一键，支持 PostgreSQL 的 int2、int4、int8、uuid、text 和 varchar，同一对象各来源的键及相应外键类型须一致。映射可以使用没有物理外键约束的字段，不会创建约束或补齐缺失的关联行。尚不支持跨业务库连接、视图、复合键、写回动作和物化对象索引。大表请根据实际查询计划评估连接与排序开销。
+一个业务连接可跨多个 schema。支持普通表和分区表。对象键须为非空、单列唯一键，支持 PostgreSQL 的 int2、int4、int8、uuid、text 和 varchar，同一对象各来源的键及相应外键类型须一致。映射可以使用没有物理外键约束的字段，不会创建约束或补齐缺失的关联行。尚不支持视图、复合键、写回动作和物化对象索引。大表请根据实际查询计划评估连接与排序开销。
 
 ## 存储与代码
 
@@ -468,6 +512,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 - [Catalog](backend/src/main/java/io/ontologycatalog/Catalog.java) 将每次保存的完整模型追加到 `oc_revision`。配置库事务锁行与 `expected` 版本号防止并发覆盖。恢复旧模型不回滚业务表的数据。
 - [PageProjection](backend/src/main/java/io/ontologycatalog/PageProjection.java) 在发布事务内更新 `uc_domains`、`uc_pages`、`uc_page_asset_links` 和检索词，额外以 `oc_object_key`、`oc_source_key`、`oc_link_mapping` 保存映射。实例查询按领域与 API 名定位对象。
 - [Identities](backend/src/main/java/io/ontologycatalog/Identities.java) 维护稳定标识与旧版兼容。[Workspace](backend/src/main/java/io/ontologycatalog/Workspace.java) 管理独立页面版本、领域删除和资产标签。[KnowledgeRules](backend/src/main/java/io/ontologycatalog/KnowledgeRules.java) 和 [TagKeys](backend/src/main/java/io/ontologycatalog/TagKeys.java) 移植并调整了上游领域校验、同义词规范化、页面引用和标签键规则。
+- [BusinessAdapter](backend/src/main/java/io/ontologycatalog/BusinessAdapter.java) 定义业务库连接、元数据和查询接口。[PostgresAdapter](backend/src/main/java/io/ontologycatalog/PostgresAdapter.java) 实现 PostgreSQL 只读访问。[DataSources](backend/src/main/java/io/ontologycatalog/DataSources.java) 管理配置生命周期，[FederatedQueries](backend/src/main/java/io/ontologycatalog/FederatedQueries.java) 负责跨库合并和关系查询。扩展其他数据库还需适配类型和 SQL 方言。
 - [MappingValidator](backend/src/main/java/io/ontologycatalog/MappingValidator.java) 校验模型与 PostgreSQL 表结构。[ObjectQueries](backend/src/main/java/io/ontologycatalog/ObjectQueries.java) 按最新已发布快照生成只读 SQL，分别处理标识符引用和值参数绑定。每次查询返回使用的模型版本。
 - [数据库迁移](backend/src/main/resources/db/migration) 为本工程独立编号。移植改写了上游 DomainDAO、PageDAO、PageAssetLinkDAO、KnowledgeTermDAO、页面名称约束、分词、关键词排序及页面索引逻辑，保留 [LICENSE](LICENSE) 和上游 [NOTICE](NOTICE)。本项目只移植本体相关部分，不提供完整 Unity Catalog 服务或 Palantir API 兼容层。
 
@@ -508,6 +553,12 @@ curl -fsS -b "$COOKIE" http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 | GET /knowledge/snippets/{id} | 片段详情 |
 | POST /knowledge/snippets/{id}/promote | 携带 domain，可指定 title 和 body。追加到模型时需 target 和模型版本 expected |
 | GET /knowledge/origins/{id} | 按目标页面或模型元素的 UUID 查看晋升快照 |
+| GET /data-sources | 管理员查看连接配置、状态和可读表数，不含密码 |
+| POST /data-sources/test | 测试指定配置，返回可访问 Schema 与已选范围的表数 |
+| POST /data-sources | 新增连接，字段见 [multisource.py](demo/multisource.py) 的 db，初始 revision 为 0 |
+| PUT /data-sources/{code} | 提交完整配置和当前 revision，enabled 控制启停，版本冲突返回 409 |
+| DELETE /data-sources/{code}?expected=N | 校验依赖与版本后删除 |
+| GET /generation/tables?source=payroll | 仅检查指定业务连接，省略 source 时汇总可用连接 |
 | GET /generation/tables | 读取可见表、列、注释、键、索引和外键 |
 | POST /domains/{domain}/generation/analyze?expected=N | 传入表名数组，如 `["hr.people","hr.departments"]`，返回可编辑候选数组。新领域 N 为 0 |
 | POST /domains/{domain}/generation/preview?expected=N | 传入 `{"plans":[…]}`，返回模型、增量、警告及预览令牌 |

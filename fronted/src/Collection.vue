@@ -46,6 +46,9 @@ import {
   type Run,
   type Outcome,
 } from "./knowledge";
+import { sourceOptions } from "./sources";
+import { tables } from "./workspace";
+const dbChoices = computed(() => sourceOptions(tables.value));
 const list = ref<Source[]>([]),
   runs = ref<Run[]>([]),
   editing = ref<Source>(),
@@ -87,6 +90,7 @@ function edit(s?: Source) {
         id: "",
         name: "",
         kind: "MARKDOWN",
+        dataSource: dbChoices.value[0]?.value,
         baseUrl: "",
         description: "",
         domain: "",
@@ -97,6 +101,8 @@ function edit(s?: Source) {
 }
 async function save() {
   const s = editing.value!;
+  if (s.kind === "POSTGRES_METADATA" && !s.dataSource)
+    return ElMessage.warning("请先选择业务数据源");
   if (!s.name.trim()) return ElMessage.warning("请输入名称");
   waiting.value = true;
   try {
@@ -251,7 +257,12 @@ function selectFiles(event: Event) {
               <tr v-for="s in list" :key="s.id">
                 <td>
                   <strong>{{ s.name }}</strong
-                  ><small>{{ kinds[s.kind] }}</small>
+                  ><small
+                    >{{ kinds[s.kind]
+                    }}{{
+                      s.kind === "POSTGRES_METADATA" ? " · " + s.dataSource : ""
+                    }}</small
+                  >
                 </td>
                 <td>{{ s.domain || "按资产标签" }}</td>
                 <td>
@@ -325,6 +336,16 @@ function selectFiles(event: Event) {
                   :value="d.domain" /></ElSelect
             ></label>
           </div>
+          <label v-if="editing.kind === 'POSTGRES_METADATA'"
+            >业务数据源<ElSelect
+              v-model="editing.dataSource"
+              :disabled="!!editing.id"
+              placeholder="选择业务连接"
+              ><ElOption
+                v-for="d in dbChoices"
+                :key="d.value"
+                v-bind="d" /></ElSelect
+          ></label>
           <label v-if="['MARKDOWN', 'CSV_GLOSSARY'].includes(editing.kind)"
             >原始文档根网址（可选）<ElInput
               id="source-url"

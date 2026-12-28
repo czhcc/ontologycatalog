@@ -106,6 +106,13 @@ group by d.domain_id,d.tag_key,d.subtitle,d.description,d.icon_name,d.icon_color
     if (publish) validator.check(model);
     // Serialize even the first two writes to a previously unseen domain.
     ids.lock();
+    for (String code : Postgres.codes(model.objects(), model.links()))
+      if (!code.equals("default"))
+        require(
+            db.queryForObject(
+                    "select count(*) from oc_business_source where code=?", Integer.class, code)
+                == 1,
+            "引用了未登记的数据源 " + code);
     DomainDAO domain =
         em.createQuery("from DomainDAO where domainId=:name", DomainDAO.class)
             .setParameter("name", model.domain())

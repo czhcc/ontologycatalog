@@ -80,6 +80,7 @@ const grants = ref<{
   assets: string[];
   tools: string[];
 }>({ domains: {}, assets: [], tools: [] });
+import { sourceOptions, sourceOf } from "./sources";
 const schemas = computed(() => [
   ...new Set(tables.value.map((t) => t.split(".")[0])),
 ]);
@@ -306,10 +307,23 @@ onMounted(refresh);
             </section>
             <section class="card6">
               <h3>数据资产</h3>
-              <p>选择 Schema 授权其下全部表，或单独勾选业务表。</p>
+              <p>
+                可授权整个业务库、Schema
+                或单张表。对象查询需要全部来源表的权限。
+              </p>
               <ElCheckboxGroup v-model="grants.assets"
-                ><div v-for="schema in schemas" :key="schema">
-                  <ElCheckbox :value="schema"
+                ><div class="checks6">
+                  <ElCheckbox
+                    v-for="s in sourceOptions(tables)"
+                    :key="s.value"
+                    :value="s.value + ':*'"
+                    >{{ s.label }} · 全库</ElCheckbox
+                  >
+                </div>
+                <div v-for="schema in schemas" :key="schema">
+                  <ElCheckbox
+                    :value="schema"
+                    :disabled="grants.assets.includes(sourceOf(schema) + ':*')"
                     ><b>{{ schema }} · 全部表</b></ElCheckbox
                   >
                   <div class="checks6">
@@ -319,7 +333,10 @@ onMounted(refresh);
                       )"
                       :key="t"
                       :value="t"
-                      :disabled="grants.assets.includes(schema)"
+                      :disabled="
+                        grants.assets.includes(schema) ||
+                        grants.assets.includes(sourceOf(t) + ':*')
+                      "
                       >{{ t }}</ElCheckbox
                     >
                   </div>

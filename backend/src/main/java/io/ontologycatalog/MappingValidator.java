@@ -20,7 +20,7 @@ class MappingValidator {
     require(model.objects() != null && model.links() != null, "请提供 objects 和 links");
     Map<String, Map<String, Postgres.Field>> fields = new HashMap<>();
     if (model.objects().stream().anyMatch(o -> o != null && !o.sources().isEmpty()))
-      for (var field : pg.fields()) {
+      for (var field : pg.fields(Postgres.codes(model.objects(), model.links()))) {
         fields.computeIfAbsent(field.table(), t -> new HashMap<>()).put(field.column(), field);
       }
     Map<String, String> keys = new HashMap<>();

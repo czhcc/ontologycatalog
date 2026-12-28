@@ -70,8 +70,13 @@ class Connectors {
   }
 
   Map<String, Set<String>> fields() {
+    return fields(null);
+  }
+
+  Map<String, Set<String>> fields(KnowledgeSources.Source source) {
+    boolean scoped = source != null && "POSTGRES_METADATA".equals(source.kind());
     Map<String, Set<String>> result = new TreeMap<>();
-    for (var f : pg.fields())
+    for (var f : scoped ? pg.fields(Set.of(source.dataSource())) : pg.fields())
       result.computeIfAbsent(f.table(), t -> new TreeSet<>()).add(f.column());
     return result;
   }
@@ -79,9 +84,9 @@ class Connectors {
   List<Item> preview(KnowledgeSources.Source source, List<File> files) {
     require(source.enabled(), "知识源已停用");
     List<Item> rows = new ArrayList<>();
-    var fields = fields();
+    var fields = fields(source);
     if ("POSTGRES_METADATA".equals(source.kind())) {
-      for (var t : metadata.read()) {
+      for (var t : metadata.read(source.dataSource())) {
         if (!blank(t.comment()))
           rows.add(
               new Item(
@@ -179,7 +184,8 @@ class Connectors {
   }
 
   private static final Pattern NAME =
-      Pattern.compile("(?<![\\p{L}\\p{N}_.])([\\w]+\\.[\\w]+)(?:\\.\\w+)?(?![\\w.])");
+      Pattern.compile(
+          "(?<![\\p{L}\\p{N}_.:])((?:[a-z][a-z0-9_-]*:)?[\\w]+\\.[\\w]+)(?:\\.\\w+)?(?![\\w.])");
 
   private static void section(
       File file,

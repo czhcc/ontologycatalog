@@ -37,7 +37,11 @@ record Access(
   }
 
   boolean table(String t) {
-    return admin() || t == null || assets.contains(t) || assets.contains(t.split("\\.")[0]);
+    return admin()
+        || t == null
+        || assets.contains(Postgres.code(t) + ":*")
+        || assets.contains(t)
+        || assets.contains(t.split("\\.")[0]);
   }
 
   boolean tool(String tool) {

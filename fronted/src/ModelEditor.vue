@@ -15,6 +15,7 @@ import {
   selection,
   tab,
   tables,
+  isAdmin,
   targets,
   confirmAction,
 } from "./workspace";
@@ -30,6 +31,7 @@ import {
   type ObjectType,
 } from "./model";
 import { PROPERTY_DATATYPES, RELATIONSHIP_CARDINALITIES } from "./ucLayout";
+import TablePicker from "./TablePicker.vue";
 import Picker from "./Picker.vue";
 import Origins from "./Origins.vue";
 import NotesDialog from "./NotesDialog.vue";
@@ -81,6 +83,17 @@ async function remove() {
   );
   selection.value = "";
 }
+function clearOrphans(o: ObjectType) {
+  for (const p of o.properties)
+    if (p.table && !o.sources.some((s) => s.table === p.table)) {
+      p.table = p.column = undefined;
+    }
+}
+const rowIds = new WeakMap<object, string>();
+function rowId(s: object) {
+  if (!rowIds.has(s)) rowIds.set(s, crypto.randomUUID());
+  return rowIds.get(s)!;
+}
 function keyName(v: string) {
   const o = object.value!;
   if (o.title === o.key) o.title = v;
@@ -97,7 +110,15 @@ function addProp(o: ObjectType) {
 }
 function columns(table?: string, key = false) {
   return fields.value
-    .filter((f) => f.table === table && (!key || f.key))
+    .filter(
+      (f) =>
+        f.table === table &&
+        (!key ||
+          (f.key &&
+            ["int2", "int4", "int8", "uuid", "text", "varchar"].includes(
+              f.type,
+            ))),
+    )
     .map((f) => ({ value: f.column, label: f.column + " · " + f.type }));
 }
 function infer(p: Property) {
@@ -249,23 +270,31 @@ function endpoints(to: string) {
               >绑定表</ElButton
             >
           </div>
-          <p>同一对象在各来源表中使用相同的业务键，选择非空唯一列进行匹配。</p>
+          <p>同一对象可以绑定多个业务库，按同类型的非空唯一键合并。</p>
+          <div v-if="!tables.length" class="row">
+            <small>暂无可读的业务表，请检查数据源、Schema 及访问权限。</small
+            ><ElButton v-if="isAdmin" type="primary" link @click="navigate(23)"
+              >配置数据源</ElButton
+            >
+          </div>
           <div class="scroll" v-if="object.sources.length">
             <table>
               <thead>
                 <tr>
-                  <th>业务表</th>
+                  <th width="60%">数据源 / Schema / 业务表</th>
                   <th>对应主键</th>
                   <th width="82">操作</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(s, i) in object.sources" :key="i">
+                <tr v-for="(s, i) in object.sources" :key="rowId(s)">
                   <td>
-                    <Picker
+                    <TablePicker
                       v-model="s.table"
-                      :options="tables"
-                      @change="s.column = ''"
+                      @change="
+                        s.column = '';
+                        clearOrphans(object);
+                      "
                     />
                   </td>
                   <td>
@@ -278,7 +307,10 @@ function endpoints(to: string) {
                     <ElButton
                       link
                       type="danger"
-                      @click="object.sources.splice(i, 1)"
+                      @click="
+                        object.sources.splice(i, 1);
+                        clearOrphans(object);
+                      "
                       >移除</ElButton
                     >
                   </td>
@@ -301,7 +333,7 @@ function endpoints(to: string) {
                 <tr>
                   <th>显示名称</th>
                   <th>API 名</th>
-                  <th width="20%">来源表</th>
+                  <th width="25%">来源表</th>
                   <th width="24%">列名</th>
                   <th width="16%">属性类型</th>
                   <th width="108">操作</th>
@@ -319,6 +351,7 @@ function endpoints(to: string) {
                   <td>
                     <Picker
                       v-model="p.table"
+                      :title="p.table"
                       :options="
                         object.sources.map((s) => s.table).filter(Boolean)
                       "
@@ -390,9 +423,8 @@ function endpoints(to: string) {
           </template>
           <template v-else-if="link.method === 'JOIN_TABLE'">
             <label
-              >中间表<Picker
+              >中间表<TablePicker
                 v-model="link.table"
-                :options="tables"
                 @change="link.sourceColumn = link.targetColumn = undefined"
             /></label>
             <label

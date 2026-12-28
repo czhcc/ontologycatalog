@@ -71,6 +71,7 @@ import {
 import { normalize, type Snapshot, type Version, type Model } from "./model";
 import example from "./example.json";
 import ModelEditor from "./ModelEditor.vue";
+import DataSources from "./DataSources.vue";
 import Browse from "./Browse.vue";
 import CatalogPanel from "./CatalogPanel.vue";
 import Pages from "./Pages.vue";
@@ -94,8 +95,8 @@ const canEdit = computed(
 );
 const order = computed(() =>
   [
-    0, 1, 8, 2, 3, 5, 6, 9, 4, 13, 14, 10, 11, 12, 15, 16, 17, 7, 18, 19, 20,
-    21, 22,
+    0, 1, 8, 2, 5, 23, 3, 6, 9, 4, 13, 14, 10, 11, 12, 15, 16, 17, 7, 18, 19,
+    20, 21, 22,
   ].filter(
     (i) =>
       isAdmin.value ||
@@ -145,6 +146,7 @@ const nav = [
   { title: "API Token", icon: Key },
   { title: "审计日志", icon: Document },
   { title: "修改密码", icon: Lock },
+  { title: "数据源管理", icon: Coin, group: "数据管理" },
 ];
 const modal = ref(""),
   sample = ref(false),
@@ -169,7 +171,10 @@ function create() {
   )
     return ElMessage.warning("标识不合法或领域已存在");
   const m: Model = sample.value
-    ? normalize(structuredClone(example) as Model, !tables.value.length)
+    ? normalize(
+        structuredClone(example) as Model,
+        !tables.value.includes("hr.people"),
+      )
     : { domain: "", objects: [], links: [] };
   m.domain = domain.value;
   replace(m, 0);
@@ -320,13 +325,15 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             :title="model.iconName"
             :style="{ color: model.iconColor }"
             >{{
-              tab >= 18
-                ? "系统管理"
-                : tab >= 15
-                  ? "智能体服务"
-                  : globalTab(tab)
-                    ? "全局知识"
-                    : model.domain || "本体建模"
+              tab === 23 || tab === 3
+                ? "数据管理"
+                : tab >= 18
+                  ? "系统管理"
+                  : tab >= 15
+                    ? "智能体服务"
+                    : globalTab(tab)
+                      ? "全局知识"
+                      : model.domain || "本体建模"
             }}</strong
           >
           <template v-if="model.domain && !globalTab(tab)">
@@ -373,7 +380,8 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             }}</small>
             <div id="tools" class="row push"></div>
           </div>
-          <Reviews v-if="tab === 13" />
+          <DataSources v-if="tab === 23 && isAdmin" />
+          <Reviews v-else-if="tab === 13" />
           <Tools v-else-if="tab === 15 || tab === 16" :key="tab" />
           <Members v-else-if="tab === 19 && !isAdmin" /><Governance
             v-else-if="tab >= 14"

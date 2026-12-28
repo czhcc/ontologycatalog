@@ -53,6 +53,35 @@ class GenerationMetadata {
   }
 
   List<Table> read() {
+    return pg.collect(null, GenerationMetadata::qualified);
+  }
+
+  List<Table> read(String code) {
+    return pg.collect(Set.of(code == null ? "default" : code), GenerationMetadata::qualified);
+  }
+
+  private static List<Table> qualified(String code, BusinessAdapter.Session session) {
+    return session.metadata().stream()
+        .map(
+            t ->
+                new Table(
+                    Postgres.path(code, t.table()),
+                    t.comment(),
+                    t.columns(),
+                    t.indexes(),
+                    t.foreignKeys().stream()
+                        .map(
+                            f ->
+                                new Foreign(
+                                    f.name(),
+                                    f.columns(),
+                                    Postgres.path(code, f.target()),
+                                    f.targetColumns()))
+                        .toList()))
+        .toList();
+  }
+
+  static List<Table> inspect(BusinessAdapter.Session pg, List<String> schemas) {
     var fields = pg.fields();
     if (fields.isEmpty()) return List.of();
     Map<String, List<Column>> columns = new LinkedHashMap<>();
@@ -78,7 +107,7 @@ class GenerationMetadata {
             and position('.' in c.relname)=0 and position('.' in n.nspname)=0
         )
         """;
-    String scope = String.join(",", pg.schemas());
+    String scope = String.join(",", schemas);
     for (var row :
         pg.query(
             relations

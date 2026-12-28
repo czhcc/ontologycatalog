@@ -11,14 +11,21 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 class ObjectQueries {
   private final Postgres pg;
+  private final FederatedQueries federated;
   private final Catalog catalog;
   private final MappingValidator validator;
 
   private final ObjectMapper json;
 
-  ObjectQueries(Postgres pg, Catalog catalog, MappingValidator validator, ObjectMapper json) {
+  ObjectQueries(
+      FederatedQueries federated,
+      Postgres pg,
+      Catalog catalog,
+      MappingValidator validator,
+      ObjectMapper json) {
     this.json = json;
     this.pg = pg;
+    this.federated = federated;
     this.catalog = catalog;
     this.validator = validator;
   }
@@ -72,25 +79,34 @@ class ObjectQueries {
 
     ObjectType o = snapshot.model().object(type);
     Access.me().object(o);
-    validator.check(new Model(domain, null, List.of(o), List.of()));
-    var params = new ArrayList<Object>();
-    String statement = "SELECT * FROM " + project(o) + " obj";
-    for (var filter : filters) {
-      var property = byId ? o.key() : filter.property();
-      var value = filter.value();
-      require(property != null && value != null, "property 和 value 需同时提供");
-      if (!o.key().equals(property))
-        require(!MappingValidator.blank(o.property(property).table()), "未映射的属性无法过滤");
-      statement += (params.isEmpty() ? " WHERE obj." : " AND obj.") + quote(property) + "::text=?";
-      params.add(value);
-    }
-    params.add(limit);
-    params.add(offset);
-    return new Result(
-        snapshot.revision(),
-        type,
-        pg.query(
-            statement + " ORDER BY obj." + quote(o.key()) + " LIMIT ? OFFSET ?", params.toArray()));
+    return pg.reading(
+        () -> {
+          validator.check(new Model(domain, null, List.of(o), List.of()));
+          if (Postgres.codes(List.of(o), List.of()).size() > 1)
+            return new Result(
+                snapshot.revision(), type, federated.list(o, filters, byId, null, limit, offset));
+          var params = new ArrayList<Object>();
+          String statement = "SELECT * FROM " + project(o) + " obj";
+          for (var filter : filters) {
+            var property = byId ? o.key() : filter.property();
+            var value = filter.value();
+            require(property != null && value != null, "property 和 value 需同时提供");
+            if (!o.key().equals(property))
+              require(!MappingValidator.blank(o.property(property).table()), "未映射的属性无法过滤");
+            statement +=
+                (params.isEmpty() ? " WHERE obj." : " AND obj.") + quote(property) + "::text=?";
+            params.add(value);
+          }
+          params.add(limit);
+          params.add(offset);
+          return new Result(
+              snapshot.revision(),
+              type,
+              pg.query(
+                  o.sources().getFirst().table(),
+                  statement + " ORDER BY obj." + quote(o.key()) + " LIMIT ? OFFSET ?",
+                  params.toArray()));
+        });
   }
 
   Result traverse(String domain, String type, String name, String id, int limit, int offset) {
@@ -115,79 +131,89 @@ class ObjectQueries {
     }
     names.forEach(n -> Access.me().object(m.object(n)));
     Access.check(Access.me().table(l.table()));
-    validator.check(
-        new Model(
-            domain,
-            null,
-            m.objects().stream().filter(o -> names.contains(o.name())).toList(),
-            links));
-    boolean forward = l.name().equals(name);
-    ObjectType left = m.object(l.from()), right = m.object(l.to());
-    ObjectType start = forward ? left : right, target = forward ? right : left;
-    require(start.name().equals(type), "关系方向与对象类型不匹配");
-    String lk = "a." + quote(left.key()), rk = "b." + quote(right.key());
-    String select = forward ? "b.*" : "a.*";
-    String order = forward ? rk : lk;
-    String join;
-    switch (l.method()) {
-      case "FOREIGN_KEY" ->
-          join = " JOIN " + project(right) + " b ON a." + quote(l.foreignProperty()) + "=" + rk;
-      case "JOIN_TABLE" -> {
-        String src = quote(l.sourceColumn()), dest = quote(l.targetColumn());
-        join =
-            " JOIN (SELECT DISTINCT "
-                + src
-                + ","
-                + dest
-                + " FROM "
-                + pg.table(l.table())
-                + ") e ON "
-                + lk
-                + "=e."
-                + src
-                + " JOIN "
-                + project(right)
-                + " b ON e."
-                + dest
-                + "="
-                + rk;
-      }
-      case "OBJECT_BACKED" -> {
-        ObjectType edge = m.object(l.backing());
-        join =
-            " JOIN "
-                + project(edge)
-                + " e ON "
-                + lk
-                + "=e."
-                + quote(m.link(l.sourceLink()).foreignProperty())
-                + " JOIN "
-                + project(right)
-                + " b ON e."
-                + quote(m.link(l.targetLink()).foreignProperty())
-                + "="
-                + rk;
-        select += ", to_jsonb(e)::text AS \"$edge\"";
-        order += ",e." + quote(edge.key());
-      }
-      default -> throw invalid("未知关系类型");
-    }
-    String statement =
-        "SELECT "
-            + select
-            + " FROM "
-            + project(left)
-            + " a"
-            + join
-            + " WHERE "
-            + (forward ? lk : rk)
-            + "::text=? ORDER BY "
-            + order
-            + " LIMIT ? OFFSET ?";
-    var rows = pg.query(statement, id, limit, offset);
-    for (var row : rows) {
-      row.computeIfPresent("$edge", (key, value) -> json.readTree(value.toString()));
-    }
-    return new Result(snapshot.revision(), target.name(), rows);
+    return pg.reading(
+        () -> {
+          var sub =
+              new Model(
+                  domain,
+                  null,
+                  m.objects().stream().filter(o -> names.contains(o.name())).toList(),
+                  links);
+          validator.check(sub);
+          boolean forward = l.name().equals(name);
+          ObjectType left = m.object(l.from()), right = m.object(l.to());
+          ObjectType start = forward ? left : right, target = forward ? right : left;
+          require(start.name().equals(type), "关系方向与对象类型不匹配");
+          if (Postgres.codes(sub.objects(), links).size() > 1)
+            return new Result(
+                snapshot.revision(),
+                target.name(),
+                federated.traverse(m, l, start, target, forward, id, limit, offset));
+          String lk = "a." + quote(left.key()), rk = "b." + quote(right.key());
+          String select = forward ? "b.*" : "a.*";
+          String order = forward ? rk : lk;
+          String join;
+          switch (l.method()) {
+            case "FOREIGN_KEY" ->
+                join =
+                    " JOIN " + project(right) + " b ON a." + quote(l.foreignProperty()) + "=" + rk;
+            case "JOIN_TABLE" -> {
+              String src = quote(l.sourceColumn()), dest = quote(l.targetColumn());
+              join =
+                  " JOIN (SELECT DISTINCT "
+                      + src
+                      + ","
+                      + dest
+                      + " FROM "
+                      + pg.table(l.table())
+                      + ") e ON "
+                      + lk
+                      + "=e."
+                      + src
+                      + " JOIN "
+                      + project(right)
+                      + " b ON e."
+                      + dest
+                      + "="
+                      + rk;
+            }
+            case "OBJECT_BACKED" -> {
+              ObjectType edge = m.object(l.backing());
+              join =
+                  " JOIN "
+                      + project(edge)
+                      + " e ON "
+                      + lk
+                      + "=e."
+                      + quote(m.link(l.sourceLink()).foreignProperty())
+                      + " JOIN "
+                      + project(right)
+                      + " b ON e."
+                      + quote(m.link(l.targetLink()).foreignProperty())
+                      + "="
+                      + rk;
+              select += ", to_jsonb(e)::text AS \"$edge\"";
+              order += ",e." + quote(edge.key());
+            }
+            default -> throw invalid("未知关系类型");
+          }
+          String statement =
+              "SELECT "
+                  + select
+                  + " FROM "
+                  + project(left)
+                  + " a"
+                  + join
+                  + " WHERE "
+                  + (forward ? lk : rk)
+                  + "::text=? ORDER BY "
+                  + order
+                  + " LIMIT ? OFFSET ?";
+          var rows = pg.query(left.sources().getFirst().table(), statement, id, limit, offset);
+          for (var row : rows) {
+            row.computeIfPresent("$edge", (key, value) -> json.readTree(value.toString()));
+          }
+          return new Result(snapshot.revision(), target.name(), rows);
+        });
   }
 }

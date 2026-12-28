@@ -31,8 +31,8 @@ class GenerationApi {
   record Result(GenerationDraft.Preview preview, String token) {}
 
   @GetMapping("/generation/tables")
-  List<Table> tables() {
-    return metadata.read();
+  List<Table> tables(@RequestParam(required = false) String source) {
+    return source == null ? metadata.read() : metadata.read(source);
   }
 
   private Model base(String domain, long expected) {

@@ -46,7 +46,9 @@ with sync_playwright() as pw:
             page.locator("#source-name").fill(name)
             dialog = page.get_by_role("dialog")
             select(dialog.locator(".el-select").first, kind)
-            select(dialog.locator(".el-select").last, "hr")
+            select(dialog.locator(".el-select").nth(1), "hr")
+            if kind == "PostgreSQL":
+                select(dialog.locator(".el-select").nth(2), "default")
             if file:
                 page.locator("#source-url").fill("https://example.org/hr")
             page.locator("#source-note").fill(description)

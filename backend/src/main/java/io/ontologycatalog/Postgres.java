@@ -2,99 +2,140 @@ package io.ontologycatalog;
 
 import static io.ontologycatalog.Model.*;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import jakarta.annotation.PreDestroy;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.*;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+/** Stable catalog facade. Only unqualified paths route to the legacy reader. */
 @Component
 final class Postgres implements FieldCatalog {
-  private final HikariDataSource pool;
-  private final List<String> schemas;
-  private final JdbcTemplate sql;
+  private final Map<String, Slot> slots = new TreeMap<>();
+  private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+  final List<String> legacy;
+
+  private static final class Slot {
+    final Supplier<BusinessAdapter.Session> factory;
+    BusinessAdapter.Session session;
+
+    Slot(Supplier<BusinessAdapter.Session> factory) {
+      this.factory = factory;
+    }
+
+    synchronized BusinessAdapter.Session get() {
+      if (session == null) session = factory.get();
+      return session;
+    }
+
+    void close() {
+      if (session != null) session.close();
+    }
+  }
 
   Postgres(
+      PostgresAdapter adapter,
       @Value("${oc.source.url}") String url,
       @Value("${oc.source.username}") String user,
       @Value("${oc.source.password}") String password,
       @Value("${oc.source.schemas}") String allowed) {
-    if (url.isBlank()) {
-      pool = null;
-      sql = null;
-      schemas = List.of();
-      return;
+    legacy =
+        url.isBlank()
+            ? List.of()
+            : Arrays.stream(allowed.split(","))
+                .map(String::strip)
+                .filter(x -> !x.isBlank())
+                .distinct()
+                .toList();
+    if (!url.isBlank()) {
+      require(!legacy.isEmpty(), "请配置业务 schema");
+      replace("default", () -> adapter.open("default", url, user, password, legacy, 5));
     }
-    require(url.startsWith("jdbc:postgresql:"), "业务源必须为 PostgreSQL");
-    schemas =
-        Arrays.stream(allowed.split(","))
-            .map(String::trim)
-            .filter(s -> !s.isEmpty())
-            .distinct()
-            .toList();
-    require(!schemas.isEmpty(), "请配置业务 schema");
-    HikariConfig config = new HikariConfig();
-    config.setPoolName("oc-business-reader");
-    config.setJdbcUrl(url);
-    config.setUsername(user);
-    config.setPassword(password);
-    config.setMaximumPoolSize(5);
-    config.setMinimumIdle(0);
-    config.setConnectionTimeout(5000);
-    config.setReadOnly(true);
-    config.setInitializationFailTimeout(-1);
-    config.setConnectionInitSql("SET search_path TO pg_catalog");
-    pool = new HikariDataSource(config);
-    sql = new JdbcTemplate(pool);
-    sql.setQueryTimeout(20);
+  }
+
+  <T> T reading(Supplier<T> task) {
+    lock.readLock().lock();
+    try {
+      return task.get();
+    } finally {
+      lock.readLock().unlock();
+    }
+  }
+
+  void replace(String code, Supplier<BusinessAdapter.Session> factory) {
+    lock.writeLock().lock();
+    try {
+      Slot old = slots.remove(code);
+      if (factory != null) slots.put(code, new Slot(factory));
+      if (old != null) old.close();
+    } finally {
+      lock.writeLock().unlock();
+    }
   }
 
   @PreDestroy
   void close() {
-    if (pool != null) pool.close();
+    for (String code : List.copyOf(slots.keySet())) replace(code, null);
   }
 
   record Field(String table, String column, String type, boolean key, String comment) {}
 
+  static String code(String path) {
+    int i = path.indexOf(':');
+    return i < 0 ? "default" : path.substring(0, i);
+  }
+
+  static String path(String code, String local) {
+    return code.equals("default") ? local : code + ":" + local;
+  }
+
+  static Set<String> codes(Collection<ObjectType> types, List<Link> links) {
+    var ids = new TreeSet<String>();
+    for (var o : types)
+      if (o != null)
+        for (var s : o.sources()) if (s != null && s.table() != null) ids.add(code(s.table()));
+    for (var l : links)
+      if (l != null && l.table() != null && !l.table().isBlank()) ids.add(code(l.table()));
+    return ids;
+  }
+
+  private BusinessAdapter.Session session(String code) {
+    var slot = slots.get(code);
+    require(slot != null, "业务数据源未配置或已停用 " + code);
+    return slot.get();
+  }
+
+  // Browsing remains available during an outage. Explicit reads must never return a partial result.
+  <T> List<T> collect(Set<String> ids, BiFunction<String, BusinessAdapter.Session, List<T>> fetch) {
+    return reading(
+        () -> {
+          List<T> out = new ArrayList<>();
+          for (String id : ids == null ? slots.keySet() : ids) {
+            try {
+              out.addAll(fetch.apply(id, session(id)));
+            } catch (RuntimeException unavailable) {
+              if (ids != null) throw invalid("业务数据源不可用，请检查配置和连接 " + id);
+            }
+          }
+          return out;
+        });
+  }
+
   public List<Field> fields() {
-    if (sql == null) return List.of();
-    return sql.query(
-        """
-        SELECT n.nspname, c.relname, a.attname, t.typname,
-          a.attnotnull AND EXISTS (
-            SELECT FROM pg_index i WHERE i.indrelid=c.oid AND i.indisunique
-              AND i.indisvalid AND i.indpred IS NULL AND i.indnkeyatts=1
-              AND i.indkey[0]=a.attnum
-          ), col_description(c.oid, a.attnum)
-        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-        JOIN pg_attribute a ON a.attrelid=c.oid
-        JOIN pg_type t ON t.oid=a.atttypid
-        WHERE c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped
-          AND n.nspname = ANY(string_to_array(?, ','))
-          AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(c.oid,'SELECT')
-          AND position('.' in c.relname)=0 AND position('.' in n.nspname)=0
-        ORDER BY n.nspname,c.relname,a.attnum
-        """,
-        (r, i) ->
-            new Field(
-                r.getString(1) + "." + r.getString(2),
-                r.getString(3),
-                r.getString(4),
-                r.getBoolean(5),
-                r.getString(6)),
-        String.join(",", schemas));
+    return fields(null);
   }
 
-  List<String> schemas() {
-    return schemas;
-  }
-
-  List<Map<String, Object>> query(String statement, Object... params) {
-    return sql.queryForList(statement, params);
+  public List<Field> fields(Set<String> ids) {
+    return collect(
+        ids,
+        (code, s) ->
+            s.fields().stream()
+                .map(
+                    f ->
+                        new Field(
+                            path(code, f.table()), f.column(), f.type(), f.key(), f.comment()))
+                .toList());
   }
 
   static String quote(String name) {
@@ -102,8 +143,10 @@ final class Postgres implements FieldCatalog {
   }
 
   String table(String path) {
-    int dot = path.indexOf('.');
-    require(dot > 0 && schemas.contains(path.substring(0, dot)), "数据表不在允许的 schema 中");
-    return quote(path.substring(0, dot)) + "." + quote(path.substring(dot + 1));
+    return reading(() -> session(code(path)).table(path.substring(path.indexOf(':') + 1)));
+  }
+
+  List<Map<String, Object>> query(String path, String statement, Object... params) {
+    return reading(() -> session(code(path)).query(statement, params));
   }
 }

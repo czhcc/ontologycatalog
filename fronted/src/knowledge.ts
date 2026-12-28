@@ -16,6 +16,7 @@ export const types = {
   COLUMN: "字段",
 };
 export interface Source {
+  dataSource?: string;
   id: string;
   name: string;
   description: string;
