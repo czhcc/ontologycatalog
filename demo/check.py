@@ -7,7 +7,9 @@ from pathlib import Path
 from urllib import request, error, parse
 from uuid import uuid4
 
-client = request.build_opener(request.ProxyHandler({}))
+from session import login
+
+client = login()
 model = json.loads((Path(__file__).resolve().parents[1] /
                     'fronted/src/example.json').read_text(encoding='utf-8'))
 model['domain'] = 'verify-' + uuid4().hex[:10]

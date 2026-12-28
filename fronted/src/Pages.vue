@@ -21,6 +21,7 @@ import {
 } from "./workspace";
 import { referenceLabel, categories, type Edition, type Notes } from "./model";
 import { request } from "./api";
+import Origins from "./Origins.vue";
 import NotesDialog from "./NotesDialog.vue";
 const path = base.value + "/pages";
 const entries = ref<Edition[]>([]),
@@ -125,6 +126,7 @@ onMounted(reload);
             >编辑知识页</ElButton
           ><ElButton text type="danger" @click="remove">删除</ElButton>
         </div>
+        <Origins :id="page.id" />
         <p>{{ page.notes.description }}</p>
         <div class="row">
           <small>负责人 · {{ page.notes.owner || "未指定" }}</small

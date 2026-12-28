@@ -21,3 +21,7 @@ INSERT INTO hr.employment VALUES ('E1','P1','D1','工程师','2020-01-01'),
 GRANT USAGE ON SCHEMA hr TO oc_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA hr TO oc_reader;
 ALTER ROLE oc_reader SET default_transaction_read_only=on;
+COMMENT ON TABLE hr.employment IS '人员的每次任职独立记录，同一人员可以多次进入同一部门。';
+COMMENT ON COLUMN hr.employment.since IS '本次任职的开始日期，不代表首次入职日期。';
+COMMENT ON TABLE hr.people IS '人员主数据，以人员编号唯一标识。';
+COMMENT ON COLUMN hr.people.full_name IS '人事系统登记的姓名。';

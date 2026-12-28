@@ -20,8 +20,8 @@ import lombok.Setter;
     name = "uc_knowledge_terms",
     uniqueConstraints =
         @UniqueConstraint(
-            name = "uq_knowledge_terms_record_field_term",
-            columnNames = {"record_id", "field", "term"}),
+            name = "uq_knowledge_terms_typed",
+            columnNames = {"record_type", "record_id", "field", "term"}),
     indexes = {@Index(name = "idx_knowledge_terms_term", columnList = "term")})
 @Getter
 @Setter
@@ -30,6 +30,18 @@ import lombok.Setter;
 @EqualsAndHashCode
 @Builder
 public class KnowledgeTermDAO {
+  @Column(name = "page_ref")
+  private UUID pageRef;
+
+  @Column(name = "snippet_ref")
+  private UUID snippetRef;
+
+  @jakarta.persistence.PrePersist
+  void reference() {
+    if ("PAGE".equals(recordType)) pageRef = recordId;
+    else snippetRef = recordId;
+  }
+
   @Id
   @Column(name = "id", nullable = false)
   private UUID id;

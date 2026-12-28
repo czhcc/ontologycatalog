@@ -40,6 +40,15 @@ public class KnowledgeIndexRepository {
     if (page.getBody() != null) index(session, "PAGE", id, "body", List.of(page.getBody()));
   }
 
+  void indexSnippet(Session session, UUID id, Connectors.Item item) {
+    index(session, "SNIPPET", id, "title", List.of(item.title()));
+    index(session, "SNIPPET", id, "synonyms", item.synonyms());
+    var assets = new ArrayList<>(item.tables());
+    if (item.column() != null) assets.add(item.column());
+    index(session, "SNIPPET", id, "asset", assets);
+    index(session, "SNIPPET", id, "body", List.of(item.body()));
+  }
+
   private static void index(
       Session session, String recordType, UUID recordId, String field, List<String> texts) {
     List<String> terms = new ArrayList<>();

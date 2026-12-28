@@ -30,7 +30,7 @@ class PageSearch {
         db.query(
             """
 SELECT p.id,p.page_type,p.display_name,p.page_column,p.applies_to,p.origin,p.destination,t.field,t.term
-FROM uc_knowledge_terms t JOIN uc_pages p ON t.record_id=p.id
+FROM uc_knowledge_terms t JOIN uc_pages p ON t.page_ref=p.id
 JOIN uc_domains d ON p.domain_id=d.id
 WHERE d.domain_id=:domain AND p.state='PUBLISHED' AND t.term IN (:terms)
 ORDER BY p.display_name,p.id

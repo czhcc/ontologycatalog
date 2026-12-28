@@ -16,6 +16,12 @@ import {
 } from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import {
+  Files,
+  FolderOpened,
+  Upload,
+  List,
+  SwitchButton,
+  Menu,
   MagicStick,
   Box,
   Connection,
@@ -61,16 +67,31 @@ import CatalogPanel from "./CatalogPanel.vue";
 import Pages from "./Pages.vue";
 import Graph from "./Graph.vue";
 import Generator from "./Generator.vue";
+import Collection from "./Collection.vue";
+import Discovery from "./Discovery.vue";
+defineProps<{ username: string }>();
+const menu = ref(false);
+const globalTab = (i: number) => i === 4 || i === 3 || i >= 9;
+async function logout() {
+  if (!(await discard())) return;
+  await request("/api/session", "DELETE");
+  window.removeEventListener("beforeunload", leave);
+  window.location.reload();
+}
 const nav = [
   { title: "对象类型", icon: Box, group: "本体建模" },
   { title: "关系类型", icon: Connection },
   { title: "对象浏览", icon: Grid, group: "数据探索" },
   { title: "源表目录", icon: Coin },
-  { title: "本体检索", icon: Search },
+  { title: "统一检索", icon: Search },
   { title: "领域关系图", icon: Share },
   { title: "知识页面", icon: Reading, group: "知识管理" },
-  { title: "领域设置", icon: Setting },
+  { title: "领域设置", icon: Setting, group: "系统管理" },
   { title: "本体生成", icon: MagicStick },
+  { title: "知识片段", icon: Files },
+  { title: "知识源管理", icon: FolderOpened, group: "知识采集" },
+  { title: "知识导入", icon: Upload },
+  { title: "同步任务", icon: List },
 ];
 const modal = ref(""),
   sample = ref(false),
@@ -143,7 +164,8 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
 <template>
   <ElConfigProvider :locale="zhCn">
     <div class="workspace" :inert="busy">
-      <aside class="sidebar">
+      <div v-if="menu" class="shade" @click="menu = false" />
+      <aside class="sidebar" :class="{ opened: menu }">
         <div class="brand">
           <svg
             width="34"
@@ -192,18 +214,34 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           />
         </div>
         <nav>
-          <template v-for="i in [0, 1, 8, 2, 3, 4, 5, 6, 7]" :key="i"
+          <template
+            v-for="i in [0, 1, 8, 2, 3, 5, 6, 9, 4, 10, 11, 12, 7]"
+            :key="i"
             ><div v-if="nav[i].group" class="group">{{ nav[i].group }}</div>
             <button
-              :disabled="!model.domain"
-              :class="{ active: model.domain && tab === i }"
-              @click="navigate(i)"
+              :disabled="!model.domain && !globalTab(i)"
+              :class="{ active: (model.domain || globalTab(i)) && tab === i }"
+              @click="
+                navigate(i);
+                menu = false;
+              "
             >
               <ElIcon><component :is="nav[i].icon" /></ElIcon>{{ nav[i].title
               }}<span v-if="i < 2">{{ counts[i] }}</span>
             </button></template
           >
         </nav>
+        <div class="account">
+          <b>{{ username.slice(0, 1).toUpperCase() }}</b
+          ><span>{{ username }}</span
+          ><ElButton
+            link
+            title="退出登录"
+            aria-label="退出登录"
+            :icon="SwitchButton"
+            @click="logout"
+          />
+        </div>
         <div class="connection">
           <i :class="{ online: tables.length }" />{{
             tables.length
@@ -214,13 +252,20 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
       </aside>
       <main>
         <header class="row">
-          <span>工作台</span><ElIcon><ArrowRight /></ElIcon
+          <ElButton
+            class="openMenu"
+            aria-label="打开菜单"
+            :icon="Menu"
+            @click="menu = true"
+          /><span>工作台</span><ElIcon><ArrowRight /></ElIcon
           ><strong
             :title="model.iconName"
             :style="{ color: model.iconColor }"
-            >{{ model.domain || "本体建模" }}</strong
+            >{{
+              globalTab(tab) ? "全局知识" : model.domain || "本体建模"
+            }}</strong
           >
-          <template v-if="model.domain">
+          <template v-if="model.domain && !globalTab(tab)">
             <small>{{ dirty ? "未保存 · " : "" }}编辑 v{{ revision }}</small>
             <ElTag :type="live ? 'success' : 'info'" round>{{
               live ? "在线 v" + live : "未发布"
@@ -250,7 +295,11 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             </div>
           </template>
         </header>
-        <div class="page" v-if="model.domain" :key="model.domain">
+        <div
+          class="page"
+          v-if="model.domain || globalTab(tab)"
+          :key="model.domain"
+        >
           <div class="row page-title">
             <h1>{{ nav[tab].title }}</h1>
             <small v-if="tab < 2">共 {{ counts[tab] }} 项</small
@@ -268,6 +317,8 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           <Graph v-else-if="tab === 5" :key="'graph' + live" />
           <Pages v-else-if="tab === 6" :key="'pages' + !!revision" />
           <Generator v-else-if="tab === 8" />
+          <Collection v-else-if="tab >= 10" :key="tab" />
+          <Discovery v-else-if="tab === 4 || tab === 9" :key="tab" />
           <CatalogPanel v-else :key="'catalog' + tab" />
         </div>
         <div class="welcome" v-else-if="!starting">

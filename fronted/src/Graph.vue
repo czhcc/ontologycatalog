@@ -23,6 +23,7 @@ import {
   type Asset,
   type Edition,
 } from "./model";
+import { api, type Results } from "./knowledge";
 import { request } from "./api";
 import { base, model, navigate } from "./workspace";
 const graph = shallowRef<GraphData>(),
@@ -43,13 +44,17 @@ const show = ref({
   property: false,
   domain: false,
   knowledge: true,
+  snippet: false,
 });
 const visible = computed(() => {
   if (!graph.value) return [];
   const items = graph.value.nodes.filter(
     (n) =>
       n.type === "class" ||
-      (n.type === "table" || n.type === "property" || n.type === "domain"
+      (n.type === "table" ||
+      n.type === "property" ||
+      n.type === "domain" ||
+      n.type === "snippet"
         ? show.value[n.type]
         : show.value.knowledge),
   );
@@ -104,7 +109,47 @@ onMounted(async () => {
   ]);
   graph.value = buildDomainGraph(snapshot.model, pages, targets, assets);
 });
+let loaded = false;
+watch(
+  () => show.value.snippet,
+  async (enabled) => {
+    if (!enabled || loaded || !graph.value) return;
+    const data = await request<Results>(
+      api +
+        "/search?type=SNIPPET&limit=100&domain=" +
+        encodeURIComponent(model.value.domain),
+    );
+    if (loaded) return;
+    const g = graph.value;
+    for (const s of data.items) {
+      const id = "snippet:" + s.id;
+      g.nodes.push({
+        id,
+        type: "snippet",
+        ref: s.externalId,
+        name: s.title,
+        degree: s.tables.length,
+        data: { id: s.id, description: s.source, notes: { body: s.body } },
+      });
+      for (const table of s.tables) {
+        const t = g.nodes.find((n) => n.type === "table" && n.ref === table);
+        if (t)
+          g.edges.push({
+            from: id,
+            to: t.id,
+            type: "mapping",
+            label: "知识来源",
+          });
+      }
+    }
+    loaded = true;
+    graph.value = { ...g };
+    if (!data.total) ElMessage.info("当前领域没有关联片段");
+    if (data.total > 100) ElMessage.info("仅展示最近 100 条片段");
+  },
+);
 function edit(n: GraphNode) {
+  if (n.type === "snippet") return navigate(9, "id:" + n.data.id);
   if (n.type === "article") return navigate(6, n.data.id);
   if (n.type === "table") return navigate(3, n.ref);
   const target =
@@ -150,7 +195,8 @@ function cardinality(l: Link, reverse: boolean) {
         <ElCheckbox v-model="show.table">业务表</ElCheckbox
         ><ElCheckbox v-model="show.property">属性</ElCheckbox
         ><ElCheckbox v-model="show.domain">领域归属</ElCheckbox
-        ><ElCheckbox v-model="show.knowledge">知识与引用</ElCheckbox>
+        ><ElCheckbox v-model="show.knowledge">知识与引用</ElCheckbox
+        ><ElCheckbox v-model="show.snippet">片段</ElCheckbox>
         <ElButton
           class="push"
           :icon="Minus"
@@ -224,6 +270,7 @@ function cardinality(l: Link, reverse: boolean) {
                 'relationship',
                 'table',
                 'article',
+                'snippet',
               ].includes(chosen.type)
             "
             type="primary"
@@ -232,9 +279,11 @@ function cardinality(l: Link, reverse: boolean) {
             >{{
               chosen.type === "table"
                 ? "查看资产"
-                : chosen.type === "article"
-                  ? "查看知识页"
-                  : "编辑" + labels[chosen.type]
+                : chosen.type === "snippet"
+                  ? "查看知识片段"
+                  : chosen.type === "article"
+                    ? "查看知识页"
+                    : "编辑" + labels[chosen.type]
             }}</ElButton
           >
           <h3 v-if="incidents?.length">关联</h3>

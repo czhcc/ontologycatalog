@@ -126,7 +126,7 @@ class PageProjection {
     p.setCreateTime(existing == null ? now : existing.getCreateTime());
     p.setUpdateTime(now);
     if (existing != null) {
-      db.update("delete from uc_knowledge_terms where record_id=?", uid);
+      db.update("delete from uc_knowledge_terms where record_type='PAGE' and record_id=?", uid);
       db.update("delete from uc_page_asset_links where page_id=?", uid);
       db.update("delete from oc_object_key where class_id=?", uid);
       db.update("delete from oc_link_mapping where relationship_id=?", uid);

@@ -122,4 +122,63 @@ class WorkspaceTest {
     assertEquals(published, workspace.list("policy", true).getFirst());
     assertThrows(Catalog.Conflict.class, () -> workspace.deletePage("policy", page.page().id(), 2));
   }
+
+  @Test
+  void snippetLifecycleAndRetryCounts() {
+    var sources = context.getBean(KnowledgeSources.class);
+    var sync = context.getBean(SyncRepository.class);
+    var s =
+        sources.save(
+            null,
+            new KnowledgeSources.Source(null, "来源", null, "API", null, null, true, null, null));
+    var source = s.id();
+    var run = sync.start(source, s.revision());
+    var first = new Connectors.Item("item", "人事", "人员信息", null, null, null, null, null);
+    var items = List.of(first);
+    assertEquals("CREATED", sync.merge(source, run.runId(), items).getFirst().outcome());
+    assertEquals("UNCHANGED", sync.merge(source, run.runId(), items).getFirst().outcome());
+    assertEquals(1, sync.finish(source, run.runId(), false, false).created());
+    var next = sync.start(source, s.revision());
+    var bad = new Connectors.Item("item", "人事", "", null, null, null, null, null);
+    assertEquals("FAILED", sync.merge(source, next.runId(), List.of(bad)).getFirst().outcome());
+    assertEquals(1, sync.errors(next.id()).size());
+    sync.merge(source, next.runId(), items);
+    assertTrue(sync.errors(next.id()).isEmpty());
+    assertEquals("FINISHED", sync.finish(source, next.runId(), false, false).state());
+    assertTrue(
+        db.queryForObject(
+                "select count(*) from uc_knowledge_terms where snippet_ref is not null",
+                Integer.class)
+            > 0);
+    sources.delete(source, s.revision());
+    assertEquals(
+        0,
+        db.queryForObject(
+            "select count(*) from uc_knowledge_terms where snippet_ref is not null",
+            Integer.class));
+  }
+
+  @Test
+  void idleRunsCannotDropRecordsOrMerge() {
+    var sources = context.getBean(KnowledgeSources.class);
+    var sync = context.getBean(SyncRepository.class);
+    var s =
+        sources.save(
+            null,
+            new KnowledgeSources.Source(null, "过期", null, "API", null, null, true, null, null));
+    var run = sync.start(s.id(), s.revision());
+    db.update(
+        "update uc_knowledge_sync_runs set create_time=? where id=?",
+        new java.sql.Timestamp(0),
+        run.id());
+    assertThrows(Catalog.Conflict.class, () -> sync.finish(s.id(), run.runId(), true, false));
+    assertEquals(
+        "EXPIRED",
+        sync.list().stream()
+            .filter(r -> r.id().equals(run.id()))
+            .findFirst()
+            .orElseThrow()
+            .state());
+    sources.delete(s.id(), s.revision());
+  }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Origins from "./Origins.vue";
 import { ref, computed, onMounted } from "vue";
 import { ElDialog, ElButton, ElInput, ElTag, ElMessage } from "element-plus";
 import { model, tables, targets, refresh } from "./workspace";
@@ -183,7 +184,9 @@ onMounted(refresh);
       <ElButton @click="add">添加关联</ElButton>
     </div>
     <template #footer
-      ><ElButton @click="emit('close')">取消</ElButton
+      ><Origins v-if="kind === 'PROPERTY'" :id="item.id" /><ElButton
+        @click="emit('close')"
+        >取消</ElButton
       ><ElButton v-if="page" :disabled="saving" @click="apply(false)"
         >保存页面草稿</ElButton
       ><ElButton type="primary" :loading="saving" @click="apply(page)">{{

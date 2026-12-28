@@ -1,0 +1,5 @@
+term,definition,synonyms,tables
+人员编号,识别同一人员在不同来源中的记录,员工号;工号,hr.people;hr.contact
+在岗人数,统计期末有效在岗人员去重后的数量,有效人数;在职人数,hr.people;hr.employment
+任职部门,本次任职期间所属的业务部门,所在部门,hr.departments;hr.employment
+项目成员,实际参与某个项目的人员,参与人,hr.members;hr.projects

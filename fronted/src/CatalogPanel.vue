@@ -10,7 +10,7 @@ import {
   ElTableColumn,
   ElMessage,
 } from "element-plus";
-import { Coin, Search, Refresh, Key } from "@element-plus/icons-vue";
+import { Coin, Refresh, Key } from "@element-plus/icons-vue";
 import { request } from "./api";
 import type { Asset, Tag } from "./model";
 import {
@@ -19,6 +19,7 @@ import {
   tab,
   domains,
   selection,
+  navigate,
   discover,
   revision,
   confirmAction,
@@ -35,9 +36,6 @@ const asset = computed(
 const target = ref(""),
   key = ref(model.value.tagKey || model.value.domain),
   value = ref("");
-const query = ref(""),
-  hits =
-    ref<{ id: string; name: string; type: string; propertyColumn: string }[]>();
 const choices = computed(() =>
   asset.value
     ? [
@@ -49,14 +47,6 @@ const choices = computed(() =>
       ]
     : [],
 );
-let serial = 0;
-async function search() {
-  const token = ++serial;
-  const result = await request<typeof hits.value>(
-    base.value + "/search?q=" + encodeURIComponent(query.value),
-  );
-  if (serial === token) hits.value = result;
-}
 async function reload() {
   assets.value = await request<Asset[]>("/api/assets");
   target.value = asset.value?.table || "";
@@ -130,6 +120,12 @@ onMounted(async () => {
         <article>
           <div class="row">
             <h2>{{ asset.table }}</h2>
+            <ElButton
+              link
+              type="primary"
+              @click="navigate(4, 'table:' + asset.table)"
+              >关联知识</ElButton
+            >
             <small>{{ asset.fields.length }} 个字段</small
             ><small class="push">所属领域</small
             ><ElTag v-for="d in asset.domains" :key="d">{{ d }}</ElTag
@@ -183,30 +179,6 @@ onMounted(async () => {
       />
     </article>
   </template>
-  <article v-else-if="tab === 4">
-    <div class="row">
-      <ElInput
-        id="query"
-        style="max-width: 480px"
-        v-model="query"
-        :prefix-icon="Search"
-        clearable
-        placeholder="例如 full_name"
-        @keyup.enter="search"
-      /><ElButton type="primary" @click="search">搜索</ElButton>
-    </div>
-    <p>检索已发布的知识页、同义词、正文、对象、属性、关系、表和字段。</p>
-    <ElTable v-if="hits" :data="hits" empty-text="未找到匹配项"
-      ><ElTableColumn label="类型" prop="type" /><ElTableColumn
-        label="名称"
-        prop="name" /><ElTableColumn
-        label="映射列"
-        prop="propertyColumn" /><ElTableColumn
-        label="页面 ID"
-        prop="id"
-        min-width="250"
-    /></ElTable>
-  </article>
   <div class="stack" v-else>
     <article>
       <div class="row">

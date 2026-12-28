@@ -19,6 +19,7 @@ export type NodeType =
   | "property"
   | "external"
   | "article"
+  | "snippet"
   | "relationship"
   | "url";
 export interface NodeData extends Partial<ObjectType>, Partial<Link> {

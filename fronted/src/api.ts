@@ -5,7 +5,7 @@ export async function request<T = void>(
 ): Promise<T> {
   const response = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "X-OC-Request": "1", "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
   const text = await response.text();
@@ -26,6 +26,8 @@ export async function request<T = void>(
       "无法读取服务响应，请检查后端连接（HTTP " + response.status + "）",
     );
   }
+  if (response.status === 401 && path !== "/api/session")
+    window.location.reload();
   if (!response.ok)
     throw Error(result?.message || "请求失败 " + response.status);
   return result;

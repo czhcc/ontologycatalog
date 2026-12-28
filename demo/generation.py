@@ -5,7 +5,9 @@ from copy import deepcopy
 from urllib import error, request
 from uuid import uuid4
 
-client = request.build_opener(request.ProxyHandler({}))
+from session import login
+
+client = login()
 api = os.getenv("OC_TEST_URL", "http://127.0.0.1:8080") + "/api"
 domain = "gen-" + uuid4().hex[:12]
 base = "/domains/" + domain

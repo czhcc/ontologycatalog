@@ -10,6 +10,7 @@ import {
 } from "@element-plus/icons-vue";
 import {
   model,
+  navigate,
   fields,
   selection,
   tab,
@@ -30,6 +31,7 @@ import {
 } from "./model";
 import { PROPERTY_DATATYPES, RELATIONSHIP_CARDINALITIES } from "./ucLayout";
 import Picker from "./Picker.vue";
+import Origins from "./Origins.vue";
 import NotesDialog from "./NotesDialog.vue";
 const list = computed(() =>
   tab.value ? model.value.links : model.value.objects,
@@ -173,6 +175,7 @@ function endpoints(to: string) {
             "
             >说明与关联</ElButton
           >
+          <Origins :id="current.id" />
           <ElButton text type="danger" :icon="Delete" @click="remove"
             >移除</ElButton
           >
@@ -215,6 +218,23 @@ function endpoints(to: string) {
               :options="ends"
               @change="link.targetLink = undefined"
           /></label>
+        </div>
+        <div
+          class="row"
+          v-if="object?.sources.some((s) => s.table) || link?.table"
+          style="margin-top: 16px; flex-wrap: wrap"
+        >
+          <small>关联知识</small
+          ><ElButton
+            link
+            type="primary"
+            v-for="path in object?.sources
+              .map((s) => s.table)
+              .filter(Boolean) || [link?.table]"
+            :key="path"
+            @click="navigate(4, 'table:' + path)"
+            >{{ path }}</ElButton
+          >
         </div>
       </article>
       <template v-if="object">
