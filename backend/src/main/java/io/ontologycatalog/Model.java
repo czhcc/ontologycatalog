@@ -1,15 +1,65 @@
 package io.ontologycatalog;
 
-import java.util.List;
+import java.util.*;
 
-public record Model(String domain, String description, List<ObjectType> objects, List<Link> links) {
+public record Model(
+    String domain,
+    String description,
+    List<ObjectType> objects,
+    List<Link> links,
+    String subtitle,
+    String tagKey,
+    String iconName,
+    String iconColor) {
+  public Model(String domain, String description, List<ObjectType> objects, List<Link> links) {
+    this(domain, description, objects, links, null, null, null, null);
+  }
+
+  public record Ref(String category, UUID target, String url, String table) {}
+
+  public record Notes(
+      String description,
+      String body,
+      String owner,
+      List<String> synonyms,
+      List<Ref> refs,
+      String axioms) {
+    public Notes {
+      synonyms = KnowledgeRules.normalizeSynonyms(synonyms);
+      refs = refs == null ? List.of() : refs;
+    }
+  }
+
+  public static Notes notes(Notes value) {
+    return value == null ? new Notes(null, null, null, null, null, null) : value;
+  }
+
   public record ObjectType(
       String name,
       String label,
       String key,
       String title,
       List<Source> sources,
-      List<Property> properties) {
+      List<Property> properties,
+      UUID id,
+      Notes notes) {
+    public ObjectType(
+        String name,
+        String label,
+        String key,
+        String title,
+        List<Source> sources,
+        List<Property> properties) {
+      this(name, label, key, title, sources, properties, null, null);
+    }
+
+    public ObjectType {
+      if (sources == null) sources = List.of();
+      if (properties == null) properties = List.of();
+      if (key == null) key = "id";
+      if (title == null) title = key;
+    }
+
     Property property(String field) {
       return properties.stream()
           .filter(p -> p.name.equals(field))
@@ -20,7 +70,12 @@ public record Model(String domain, String description, List<ObjectType> objects,
 
   public record Source(String table, String column) {}
 
-  public record Property(String name, String label, String type, String table, String column) {}
+  public record Property(
+      String name, String label, String type, String table, String column, UUID id, Notes notes) {
+    public Property(String name, String label, String type, String table, String column) {
+      this(name, label, type, table, column, null, null);
+    }
+  }
 
   public record Link(
       String name,
@@ -36,7 +91,28 @@ public record Model(String domain, String description, List<ObjectType> objects,
       String targetColumn,
       String backing,
       String sourceLink,
-      String targetLink) {}
+      String targetLink,
+      UUID id,
+      Notes notes) {
+    public Link {
+      if (method == null) method = "LOGICAL";
+    }
+  }
+
+  // A logical relationship may point to a published CLASS in another domain.
+  static boolean external(String name) {
+    return name != null && name.startsWith("@");
+  }
+
+  UUID endpoint(String name) {
+    require(name != null, "关系缺少端点");
+    if (!external(name)) return object(name).id();
+    try {
+      return UUID.fromString(name.substring(1));
+    } catch (IllegalArgumentException e) {
+      throw invalid("跨域端点应为 @UUID");
+    }
+  }
 
   ObjectType object(String name) {
     return objects.stream()

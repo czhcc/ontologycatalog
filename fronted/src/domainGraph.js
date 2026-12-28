@@ -1,7 +1,7 @@
 // Adapted from Unity Catalog ui-new/web/src/lib/domainGraph.ts (Apache-2.0).
 // The published snapshot replaces protobuf pages. Keep each relationship as a
 // directed edge even when its endpoint pair is shared with another relationship.
-export function buildDomainGraph(model) {
+export function buildDomainGraph(model, pages = [], targets = [], assets = []) {
   const nodes = [],
     edges = [];
   const domainNodeId = "domain:" + model.domain;
@@ -36,7 +36,24 @@ export function buildDomainGraph(model) {
     for (const p of o.properties) {
       const pid = addNode("property", o.name + "." + p.name, p.label, p);
       addTypedEdge("property", pid, id, "property of");
-      addTypedEdge("mapping", pid, table(p.table), p.column);
+      if (p.table) addTypedEdge("mapping", pid, table(p.table), p.column);
+    }
+  }
+  for (const target of targets) {
+    const ref = "@" + target.id;
+    if (
+      target.type === "CLASS" &&
+      model.links.some((l) => l.from === ref || l.to === ref)
+    ) {
+      classes.set(
+        ref,
+        addNode(
+          "external",
+          target.id,
+          target.domain + " / " + target.name,
+          target,
+        ),
+      );
     }
   }
   const relationships = new Set();
@@ -50,9 +67,55 @@ export function buildDomainGraph(model) {
     }
     if (relationships.has(link.name)) continue;
     relationships.add(link.name);
-    if (link.method === "JOIN_TABLE") table(link.table);
+    if (link.method === "JOIN_TABLE") {
+      const join = table(link.table);
+      addTypedEdge("mapping", from, join, link.sourceColumn);
+      addTypedEdge("mapping", to, join, link.targetColumn);
+    }
     edges.push({ type: "relationship", from, to, relationship: link });
   }
+  for (const a of assets) if (a.domains.includes(model.domain)) table(a.table);
+  for (const { page } of pages) addNode("article", page.id, page.title, page);
+  const byUuid = new Map(
+    nodes.filter((n) => n.data?.id).map((n) => [n.data.id, n.id]),
+  );
+  const definitions = nodes.filter((n) => n.data?.notes);
+  for (const link of model.links) {
+    if (!link.id) continue;
+    const id = "relationship:" + link.id;
+    byUuid.set(link.id, id);
+    definitions.push({ id, data: link });
+  }
+  function ensure(id) {
+    if (!id || nodes.some((n) => n.id === id)) return;
+    const link = model.links.find((l) => id === "relationship:" + l.id);
+    if (link) {
+      addNode("relationship", link.id, link.label, link);
+      addTypedEdge("endpoint", classes.get(link.from), id, "源");
+      addTypedEdge("endpoint", id, classes.get(link.to), "目标");
+    }
+  }
+  for (const n of definitions)
+    for (const ref of n.data.notes?.refs || []) {
+      ensure(n.id);
+      let target = byUuid.get(ref.target);
+      if (ref.table) target = table(ref.table);
+      else if (ref.url) {
+        target = "url:" + ref.url;
+        if (!nodes.some((n) => n.id === target))
+          addNode("url", ref.url, new URL(ref.url).hostname);
+      } else if (!target) {
+        const t = targets.find((t) => t.id === ref.target);
+        if (!t) continue;
+        target = addNode("external", t.id, t.domain + " / " + t.name, t);
+        byUuid.set(t.id, target);
+      }
+      ensure(target);
+      addTypedEdge("semantic", n.id, target, ref.category);
+    }
+  for (const n of nodes)
+    if (["class", "article"].includes(n.type))
+      addTypedEdge("contains", domainNodeId, n.id, "");
   const degree = new Map();
   for (const edge of edges) {
     degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
@@ -70,7 +133,13 @@ export function neighborhood(graph, focus) {
   for (const edge of graph.edges) {
     if (edge.type === "property" && edge.to === focus.id)
       properties.push(nodes.get(edge.from).data);
-    if (edge.type === "mapping" && edge.from === focus.id)
+    if (
+      edge.type === "mapping" &&
+      edge.from === focus.id &&
+      focus.data.sources.some(
+        (s) => s.table === nodes.get(edge.to).ref && s.column === edge.label,
+      )
+    )
       sources.push({ table: nodes.get(edge.to).ref, column: edge.label });
     if (
       edge.type !== "relationship" ||

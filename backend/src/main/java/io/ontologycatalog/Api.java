@@ -8,12 +8,19 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 class Api {
+  private final Workspace workspace;
   private final Catalog catalog;
   private final ObjectQueries queries;
   private final Postgres pg;
   private final MappingValidator validator;
 
-  Api(Catalog catalog, ObjectQueries queries, Postgres pg, MappingValidator validator) {
+  Api(
+      Workspace workspace,
+      Catalog catalog,
+      ObjectQueries queries,
+      Postgres pg,
+      MappingValidator validator) {
+    this.workspace = workspace;
     this.catalog = catalog;
     this.queries = queries;
     this.pg = pg;
@@ -51,7 +58,7 @@ class Api {
         .header(
             "Content-Disposition",
             "attachment; filename=\"" + domain + "-v" + snapshot.revision() + ".ttl\"")
-        .body(KnowledgeTurtle.export(snapshot));
+        .body(KnowledgeTurtle.export(snapshot, workspace.list(domain, true)));
   }
 
   @PostMapping("/validate")
@@ -90,6 +97,16 @@ class Api {
       @RequestParam(defaultValue = "50") int limit,
       @RequestParam(defaultValue = "0") int offset) {
     return queries.traverse(domain, type, name, id, limit, offset);
+  }
+}
+
+@RestControllerAdvice
+class ApiErrors {
+  @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  Map<String, String> unreadable(
+      org.springframework.http.converter.HttpMessageNotReadableException e) {
+    return Map.of("message", "请核对 JSON 格式、UUID 及字段内容");
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

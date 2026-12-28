@@ -54,10 +54,10 @@ public class PageDAO {
   @Column(name = "published_display_name", length = 280)
   private String publishedDisplayName;
 
-  @Column(name = "body", length = 16777215)
+  @Column(name = "body", columnDefinition = "text")
   private String body;
 
-  @Column(name = "synonyms_json", length = 16777215)
+  @Column(name = "synonyms_json", columnDefinition = "text")
   private String synonymsJson;
 
   @Column(name = "description", length = 4096)
@@ -95,7 +95,7 @@ public class PageDAO {
   @Column(name = "cardinality", length = 16)
   private String cardinality;
 
-  @Column(name = "axioms", length = 16777215)
+  @Column(name = "axioms", columnDefinition = "text")
   private String axioms;
 
   @Column(name = "owner_id", length = 255)

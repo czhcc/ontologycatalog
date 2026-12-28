@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: ${OC_META_URL:jdbc:h2:file:./data/ontologycatalog;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;LOCK_TIMEOUT=10000}
+    username: ${OC_META_USER:sa}
+    password: ${OC_META_PASSWORD:}
+oc:
+  source:
+    url: ${OC_SOURCE_URL:}

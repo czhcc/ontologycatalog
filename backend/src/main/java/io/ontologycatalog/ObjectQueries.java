@@ -26,13 +26,14 @@ class ObjectQueries {
   record Result(long revision, String type, List<Map<String, Object>> rows) {}
 
   private String project(ObjectType object) {
+    require(!object.sources().isEmpty(), object.label() + " 尚未绑定业务表，仅支持逻辑建模");
     var datasets = new StringJoiner(" FULL OUTER JOIN ");
     for (int i = 0; i < object.sources().size(); i++) {
       Source s = object.sources().get(i);
       StringJoiner columns = new StringJoiner(", ");
       columns.add(quote(s.column()) + " AS " + quote(object.key()));
       for (Property p : object.properties()) {
-        if (p.table().equals(s.table())) columns.add(quote(p.column()) + " AS " + quote(p.name()));
+        if (s.table().equals(p.table())) columns.add(quote(p.column()) + " AS " + quote(p.name()));
       }
       datasets.add(
           "(SELECT "
@@ -53,13 +54,15 @@ class ObjectQueries {
   Result list(String domain, String type, String property, String value, int limit, int offset) {
     paging(limit, offset);
     var snapshot = catalog.load(domain, true, null);
-    validator.check(snapshot.model());
+
     ObjectType o = snapshot.model().object(type);
+    validator.check(new Model(domain, null, List.of(o), List.of()));
     var params = new ArrayList<Object>();
     String statement = "SELECT * FROM " + project(o) + " obj";
     if (property != null || value != null) {
       require(property != null && value != null, "property 和 value 需同时提供");
-      if (!o.key().equals(property)) o.property(property);
+      if (!o.key().equals(property))
+        require(!MappingValidator.blank(o.property(property).table()), "未映射的属性无法过滤");
       statement += " WHERE obj." + quote(property) + "::text=?";
       params.add(value);
     }
@@ -76,12 +79,27 @@ class ObjectQueries {
     paging(limit, offset);
     var snapshot = catalog.load(domain, true, null);
     Model m = snapshot.model();
-    validator.check(m);
+
     Link l =
         m.links().stream()
             .filter(x -> x.name().equals(name) || x.inverse().equals(name))
             .findFirst()
             .orElseThrow(() -> invalid("不存在此关系 " + name));
+    require(!"LOGICAL".equals(l.method()), "逻辑关系尚未绑定物理映射");
+    var links = new ArrayList<Link>();
+    links.add(l);
+    var names = new HashSet<>(List.of(l.from(), l.to()));
+    if ("OBJECT_BACKED".equals(l.method())) {
+      names.add(l.backing());
+      links.add(m.link(l.sourceLink()));
+      links.add(m.link(l.targetLink()));
+    }
+    validator.check(
+        new Model(
+            domain,
+            null,
+            m.objects().stream().filter(o -> names.contains(o.name())).toList(),
+            links));
     boolean forward = l.name().equals(name);
     ObjectType left = m.object(l.from()), right = m.object(l.to());
     ObjectType start = forward ? left : right, target = forward ? right : left;

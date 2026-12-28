@@ -2,15 +2,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
-from urllib import request, error
+from urllib import request, error, parse
 from uuid import uuid4
 
 client = request.build_opener(request.ProxyHandler({}))
 model = json.loads((Path(__file__).resolve().parents[1] /
                     'fronted/src/example.json').read_text(encoding='utf-8'))
 model['domain'] = 'verify-' + uuid4().hex[:10]
-base = 'http://127.0.0.1:8080/api/domains/' + model['domain']
+root = os.getenv('OC_TEST_URL','http://127.0.0.1:8080') + '/api'
+base = root + '/domains/' + model['domain']
 
 
 def call(path='', data=None, status=200):
@@ -91,4 +93,19 @@ def race(_):
 with ThreadPoolExecutor(2) as pool:
     assert sorted(pool.map(race, range(2))) == [200, 409]
 assert call()['revision'] == 6 and call('?live=true')['revision'] == 5
+# Only change tags owned by this random test domain.
+def assets():
+    with client.open(root+'/assets',timeout=20) as resp:
+        return {a['table']:a['domains'] for a in json.load(resp)}
+
+
+tag = {'asset':'hr','key':model['domain'],'value':'demo'}
+with client.open(request.Request(root+'/tags',method='PUT',headers={'Content-Type':'application/json'},
+                  data=json.dumps(tag).encode()),timeout=20) as resp:
+    assert json.load(resp) == tag
+assert model['domain'] in assets()['hr.people']
+with client.open(request.Request(root+'/tags?'+parse.urlencode({'asset':'hr','key':model['domain']}),
+                  method='DELETE'),timeout=20) as resp:
+    assert json.load(resp)['deleted']
+assert model['domain'] not in assets()['hr.people']
 print('PASS', model['domain'], 'draft, publish, conflict, MDO, filters, links, validation, rollback')

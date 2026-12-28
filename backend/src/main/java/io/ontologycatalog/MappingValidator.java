@@ -15,29 +15,27 @@ class MappingValidator {
 
   // Inspect the current catalog before publishing and reading, including dropped keys.
   void check(Model model) {
-    domain(model.domain());
+    KnowledgeRules.domain(model);
     require(model.description() == null || model.description().length() <= 4096, "领域描述过长");
-    require(
-        model.objects() != null && !model.objects().isEmpty() && model.links() != null,
-        "请提供 objects 和 links");
+    require(model.objects() != null && model.links() != null, "请提供 objects 和 links");
     Map<String, Map<String, Postgres.Field>> fields = new HashMap<>();
-    for (var field : pg.fields()) {
-      fields.computeIfAbsent(field.table(), t -> new HashMap<>()).put(field.column(), field);
-    }
+    if (model.objects().stream().anyMatch(o -> o != null && !o.sources().isEmpty()))
+      for (var field : pg.fields()) {
+        fields.computeIfAbsent(field.table(), t -> new HashMap<>()).put(field.column(), field);
+      }
     Map<String, String> keys = new HashMap<>();
     Set<String> labels = new HashSet<>();
     for (ObjectType o : model.objects()) {
       require(o != null, "空对象定义");
+      KnowledgeRules.checkNotes("CLASS", o.notes());
       api(o.name());
       api(o.key());
       label(o.label());
       require(!keys.containsKey(o.name()) && labels.add(o.label()), "对象重名 " + o.name());
       require(
-          o.sources() != null
-              && !o.sources().isEmpty()
-              && o.sources().size() <= 70
-              && o.properties() != null,
-          "对象需提供 1 到 70 张表及属性列表");
+          o.sources() != null && o.sources().size() <= 70 && o.properties() != null,
+          "单个对象最多绑定 70 张表");
+      keys.put(o.name(), null);
       Set<String> tables = new HashSet<>();
       for (Source s : o.sources()) {
         require(s != null && tables.add(s.table()), "重复或空数据源");
@@ -54,9 +52,16 @@ class MappingValidator {
       Set<String> propertyLabels = new HashSet<>(Set.of(o.key()));
       for (Property p : o.properties()) {
         require(p != null, "空属性定义");
+        KnowledgeRules.checkNotes("PROPERTY", p.notes());
         api(p.name());
         label(p.label());
         require(names.add(p.name()) && propertyLabels.add(p.label()), "属性重复或来源冲突 " + p.name());
+        require(
+            p.type() != null
+                && Set.of("STRING", "INT", "DECIMAL", "FLOAT", "BOOLEAN", "DATE", "DATETIME", "URI")
+                    .contains(p.type()),
+            "属性类型无效");
+        if (blank(p.table()) && blank(p.column())) continue;
         require(tables.contains(p.table()), "属性来源必须先映射到所属对象 " + p.name());
         var column = field(fields, p.table(), p.column());
         require(
@@ -72,14 +77,25 @@ class MappingValidator {
     Set<List<String>> linkLabels = new HashSet<>();
     for (Link l : model.links()) {
       require(l != null, "空关系定义");
+      KnowledgeRules.checkNotes("RELATIONSHIP", l.notes());
       api(l.name());
       api(l.inverse());
       label(l.label());
       require(directions.add(l.name()) && directions.add(l.inverse()), "关系 API 名重复");
-      ObjectType from = model.object(l.from());
-      model.object(l.to());
+      model.endpoint(l.from());
+      model.endpoint(l.to());
       require(linkLabels.add(List.of(l.from(), l.to(), l.label())), "相同起止对象之间的关系名称重复");
-      require(l.method() != null && l.cardinality() != null, "关系缺少映射方式或基数");
+      if ("LOGICAL".equals(l.method())) {
+        require(
+            l.cardinality() == null
+                || Set.of("ONE_TO_ONE", "MANY_TO_ONE", "ONE_TO_MANY", "MANY_TO_MANY")
+                    .contains(l.cardinality()),
+            "关系基数错误");
+        continue;
+      }
+      ObjectType from = model.object(l.from());
+      require(keys.get(l.from()) != null && keys.get(l.to()) != null, "物理关系需要映射两端的业务表");
+      require(l.cardinality() != null, "关系缺少基数");
       switch (l.method()) {
         case "FOREIGN_KEY" -> {
           require(Set.of("MANY_TO_ONE", "ONE_TO_ONE").contains(l.cardinality()), "外键应从引用端指向主键端");
@@ -146,7 +162,11 @@ class MappingValidator {
         "无效 API 名 " + name);
   }
 
-  private static void label(String value) {
+  static boolean blank(String value) {
+    return value == null || value.isBlank();
+  }
+
+  static void label(String value) {
     require(
         value != null
             && !value.isBlank()

@@ -48,6 +48,9 @@ public class PageAssetLinkDAO {
   @Column(name = "asset_uuid")
   private UUID assetUuid;
 
+  @Column(name = "table_name", length = 256)
+  private String tableName;
+
   @Column(name = "asset_url", length = 2048)
   private String assetUrl;
 

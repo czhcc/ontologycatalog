@@ -21,6 +21,7 @@ class Catalog {
   private final EntityManager em;
   private final ObjectMapper json;
   private final MappingValidator validator;
+  private final Identities ids;
   private final PageProjection projection;
 
   Catalog(
@@ -28,7 +29,9 @@ class Catalog {
       EntityManager em,
       ObjectMapper json,
       MappingValidator validator,
-      PageProjection projection) {
+      PageProjection projection,
+      Identities ids) {
+    this.ids = ids;
     this.db = db;
     this.em = em;
     this.json = json;
@@ -39,11 +42,11 @@ class Catalog {
   List<Map<String, Object>> domains() {
     return db.queryForList(
         """
-        select d.domain_id as domain, max(r.revision) as revision,
-               max(r.revision) filter (where r.published) as live
-        from uc_domains d join oc_revision r on d.id=r.domain_id
-        group by d.domain_id order by d.domain_id
-        """);
+select d.domain_id as domain,d.tag_key,d.subtitle,d.description,d.icon_name,d.icon_color,d.draft, max(r.revision) as revision,
+       max(r.revision) filter (where r.published) as live
+from uc_domains d join oc_revision r on d.id=r.domain_id
+group by d.domain_id,d.tag_key,d.subtitle,d.description,d.icon_name,d.icon_color,d.draft order by d.domain_id
+""");
   }
 
   List<Map<String, Object>> history(String domain) {
@@ -59,14 +62,20 @@ class Catalog {
     var rows =
         db.query(
             """
-            select r.revision,r.published,r.model from oc_revision r
+            select r.revision,r.published,r.model,d.id from oc_revision r
             join uc_domains d on d.id=r.domain_id where d.domain_id=?
               and (not ? or r.published) and (cast(? as bigint) is null or r.revision=?)
             order by r.revision desc limit 1
             """,
             (r, i) ->
                 new Snapshot(
-                    r.getLong(1), r.getBoolean(2), json.readValue(r.getString(3), Model.class)),
+                    r.getLong(1),
+                    r.getBoolean(2),
+                    ids.assign(
+                        r.getObject(4, UUID.class),
+                        json.readValue(r.getString(3), Model.class),
+                        null,
+                        true)),
             domain,
             live,
             version,
@@ -75,9 +84,10 @@ class Catalog {
   }
 
   @Transactional
-  public Snapshot save(Model model, long expected, boolean publish) {
+  public Snapshot save(Model input, long expected, boolean publish) {
+    Model model = input;
     require(model != null, "缺少模型");
-    MappingValidator.domain(model.domain());
+    KnowledgeRules.domain(model);
     require(model.objects() != null && model.links() != null, "请提供 objects 和 links");
     for (var object : model.objects()) {
       require(
@@ -91,16 +101,28 @@ class Catalog {
     require(model.links().stream().noneMatch(Objects::isNull), "关系定义不能为空");
     if (publish) validator.check(model);
     // Serialize even the first two writes to a previously unseen domain.
-    db.query("select pg_advisory_xact_lock(hashtext(?))", (rs, i) -> true, model.domain());
+    ids.lock();
     DomainDAO domain =
         em.createQuery("from DomainDAO where domainId=:name", DomainDAO.class)
             .setParameter("name", model.domain())
             .getSingleResultOrNull();
     Date now = new Date();
+    String tag =
+        model.tagKey() == null
+            ? (domain == null ? model.domain() : domain.getTagKey())
+            : model.tagKey();
+    require(
+        db.queryForObject(
+                "select count(*) from uc_domains where tag_key=? and domain_id<>?",
+                Integer.class,
+                tag,
+                model.domain())
+            == 0,
+        "标签键已被其他领域绑定");
     if (domain == null) {
       domain = new DomainDAO();
       domain.setDomainId(model.domain());
-      domain.setTagKey(model.domain());
+      domain.setTagKey(tag);
       domain.setDraft(true);
       domain.setCreateTime(now);
       domain.setUpdateTime(now);
@@ -113,11 +135,31 @@ class Catalog {
             Long.class,
             domain.getId());
     if (revision != expected) throw new Conflict();
+    Model prev = revision == 0 ? null : load(model.domain(), false, null).model();
+    model = ids.assign(domain.getId(), model, prev, false);
+    if (model.tagKey() == null)
+      model =
+          new Model(
+              model.domain(),
+              model.description(),
+              model.objects(),
+              model.links(),
+              model.subtitle(),
+              tag,
+              model.iconName(),
+              model.iconColor());
     domain.setUpdateTime(now);
-    if (publish) {
-      domain.setDraft(false);
+    if (publish || domain.isDraft()) {
+      domain.setTagKey(tag);
       domain.setDescription(model.description());
-      projection.replace(domain.getId(), model, now);
+      domain.setIconName(model.iconName());
+      domain.setIconColor(model.iconColor());
+      domain.setSubtitle(model.subtitle());
+    }
+    if (publish) {
+      Model online = domain.isDraft() ? null : load(model.domain(), true, null).model();
+      domain.setDraft(false);
+      projection.replace(domain.getId(), model, online, now);
     }
     db.update(
         "insert into oc_revision(domain_id,revision,published,model) values (?,?,?,?)",

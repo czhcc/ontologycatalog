@@ -5,8 +5,10 @@ package io.ontologycatalog;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
@@ -23,11 +25,15 @@ final class KnowledgeTurtle {
   }
 
   static String export(Catalog.Snapshot snapshot) {
-    Model model = snapshot.model();
-    return new KnowledgeTurtle(model.domain()).render(model, snapshot.revision());
+    return export(snapshot, List.of());
   }
 
-  private String render(Model model, long revision) {
+  static String export(Catalog.Snapshot snapshot, List<Workspace.Edition> pages) {
+    Model model = snapshot.model();
+    return new KnowledgeTurtle(model.domain()).render(model, snapshot.revision(), pages);
+  }
+
+  private String render(Model model, long revision, List<Workspace.Edition> pages) {
     StringBuilder out = new StringBuilder();
     out.append("@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n")
         .append("@prefix dcterms: <http://purl.org/dc/terms/> .\n")
@@ -48,6 +54,7 @@ final class KnowledgeTurtle {
     for (var object : model.objects()) {
       String cls = resource("classes/" + object.name());
       Node node = page(cls, domain, object.label(), "ClassPage", "owl:Class");
+      details(node, object.id(), object.notes());
       node.prop("oc:key", literal(object.key()));
       node.prop("oc:title", literal(object.title()));
       for (var source : object.sources()) {
@@ -66,8 +73,11 @@ final class KnowledgeTurtle {
         p.prop("rdfs:domain", cls);
         String range = datatype(property.type());
         if (range != null) p.prop("rdfs:range", range);
-        p.prop("uc:mapsTo", asset(property.table()));
-        p.prop("uc:mapsToColumn", column(property.table(), property.column()));
+        details(p, property.id(), property.notes());
+        if (!MappingValidator.blank(property.table())) {
+          p.prop("uc:mapsTo", asset(property.table()));
+          p.prop("uc:mapsToColumn", column(property.table(), property.column()));
+        }
         out.append(p.finish());
       }
     }
@@ -79,12 +89,22 @@ final class KnowledgeTurtle {
               link.label(),
               "RelationshipPage",
               "owl:ObjectProperty");
-      rel.prop("rdfs:domain", resource("classes/" + link.from()));
-      rel.prop("rdfs:range", resource("classes/" + link.to()));
-      cardinality(rel, link.cardinality());
+      rel.prop(
+          "rdfs:domain",
+          Model.external(link.from())
+              ? stable(model.endpoint(link.from()))
+              : resource("classes/" + link.from()));
+      rel.prop(
+          "rdfs:range",
+          Model.external(link.to())
+              ? stable(model.endpoint(link.to()))
+              : resource("classes/" + link.to()));
+      details(rel, link.id(), link.notes());
+      if (link.cardinality() != null) cardinality(rel, link.cardinality());
       rel.prop("oc:inverseName", literal(link.inverse()));
       rel.prop("oc:method", literal(link.method()));
       switch (link.method()) {
+        case "LOGICAL" -> {}
         case "FOREIGN_KEY" ->
             rel.prop("oc:foreignProperty", propertyId(link.from(), link.foreignProperty()));
         case "JOIN_TABLE" -> {
@@ -101,7 +121,50 @@ final class KnowledgeTurtle {
       }
       out.append(rel.finish());
     }
+    for (var edition : pages) {
+      var page = edition.page();
+      var n = new Node(stable(page.id()), "skos:Concept, uc:Page");
+      n.prop("skos:inScheme", domain);
+      n.prop("skos:prefLabel", literal(page.title()));
+      n.prop("uc:pageType", "uc:DefaultPage");
+      details(n, null, page.notes());
+      out.append(n.finish());
+    }
     return out.append(declarations).toString();
+  }
+
+  private static String stable(UUID id) {
+    return "<urn:ontologycatalog:pages:" + id + ">";
+  }
+
+  // UC KnowledgeTurtle.pageLink predicates, with UUID anchors across domains.
+  private void details(Node node, UUID id, Model.Notes n) {
+    if (id != null) node.prop("owl:sameAs", stable(id));
+    if (n == null) return;
+    if (n.body() != null) node.prop("skos:scopeNote", literal(n.body()));
+    if (n.description() != null) node.prop("skos:definition", literal(n.description()));
+    if (n.owner() != null) node.prop("uc:ownerId", literal(n.owner()));
+    if (n.axioms() != null) node.prop("uc:axioms", literal(n.axioms()));
+    for (var alias : n.synonyms()) node.prop("skos:altLabel", literal(alias));
+    for (var ref : n.refs()) {
+      String predicate =
+          switch (ref.category()) {
+            case "SOURCE" -> "dcterms:source";
+            case "CHILD_OF" -> "rdfs:subClassOf";
+            case "EQUIVALENT_TO" -> "owl:equivalentClass";
+            case "REPLACES" -> "dcterms:replaces";
+            case "CHILD_RELATIONSHIP_OF" -> "rdfs:subPropertyOf";
+            case "EQUIVALENT_RELATIONSHIP" -> "owl:equivalentProperty";
+            default -> "rdfs:seeAlso";
+          };
+      node.prop(
+          predicate,
+          ref.target() != null
+              ? stable(ref.target())
+              : ref.url() != null
+                  ? "<" + java.net.URI.create(ref.url()).toASCIIString() + ">"
+                  : asset(ref.table()));
+    }
   }
 
   private String propertyId(String owner, String property) {

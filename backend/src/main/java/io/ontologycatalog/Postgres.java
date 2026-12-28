@@ -23,6 +23,12 @@ final class Postgres implements FieldCatalog {
       @Value("${oc.source.username}") String user,
       @Value("${oc.source.password}") String password,
       @Value("${oc.source.schemas}") String allowed) {
+    if (url.isBlank()) {
+      pool = null;
+      sql = null;
+      schemas = List.of();
+      return;
+    }
     require(url.startsWith("jdbc:postgresql:"), "业务源必须为 PostgreSQL");
     schemas =
         Arrays.stream(allowed.split(","))
@@ -49,12 +55,13 @@ final class Postgres implements FieldCatalog {
 
   @PreDestroy
   void close() {
-    pool.close();
+    if (pool != null) pool.close();
   }
 
   record Field(String table, String column, String type, boolean key, String comment) {}
 
   public List<Field> fields() {
+    if (sql == null) return List.of();
     return sql.query(
         """
         SELECT n.nspname, c.relname, a.attname, t.typname,

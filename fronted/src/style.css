@@ -475,3 +475,185 @@ dialog::backdrop {
   padding: 6px 8px;
   border-color: #bcdcd4;
 }
+#title {
+  padding-left: 8px;
+}
+.note-form {
+  display: grid;
+  gap: 13px;
+  margin-top: 16px;
+}
+.note-form .fields {
+  margin: 0;
+}
+.copy {
+  height: 125px;
+  margin: 6px 0 12px;
+  resize: vertical;
+}
+.note-form .copy {
+  margin: 4px 0 0;
+}
+#pickTarget {
+  flex: 1;
+  min-width: 120px;
+}
+.end {
+  justify-content: flex-end;
+}
+.formError {
+  color: #942a22;
+  background: #ffe9e6;
+  padding: 9px;
+}
+#modal {
+  width: min(745px, 96vw);
+}
+.pill {
+  border: 1px solid #cfddee;
+  color: #416993;
+  padding: 4px 10px;
+  border-radius: 24px;
+  background: #f6faff;
+  font-size: 13px;
+}
+.prose {
+  line-height: 1.95;
+  background: #f7f9fb;
+  padding: 22px;
+  margin: 22px 0;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+}
+.prose h3 {
+  margin: 0 0 5px;
+}
+.ref-line {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.identity {
+  font:
+    11px/1.6 ui-monospace,
+    monospace;
+  color: #76879a;
+  display: block;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+#tagKey,
+#tagValue {
+  max-width: 180px;
+}
+#network {
+  margin-top: 14px;
+}
+.map-tools {
+  padding: 0 0 13px;
+  gap: 16px;
+}
+.map-tools input {
+  display: inline;
+  width: auto;
+  accent-color: var(--teal);
+  vertical-align: middle;
+}
+.map-tools label {
+  cursor: pointer;
+  color: #27415a;
+}
+.map-tools button {
+  padding: 6px 11px;
+}
+.netShell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 285px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.mapStage {
+  position: relative;
+  background:
+    radial-gradient(#d6e3ee 0.8px, transparent 1px) 0 0 / 14px 14px,
+    #f6f9fc;
+  min-width: 0;
+}
+.mapLegend {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: white;
+  padding: 8px 12px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  pointer-events: none;
+}
+#scene {
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  width: 100%;
+  height: 560px;
+  user-select: none;
+}
+#scene:active {
+  cursor: grabbing;
+}
+#scene [data-interactive] {
+  cursor: pointer;
+  outline: none;
+}
+#scene [data-interactive]:hover rect,
+#scene .chosen rect,
+#scene [data-interactive]:focus rect {
+  stroke: #d28b26;
+  stroke-width: 3px;
+}
+.inspector {
+  border-left: 1px solid var(--line);
+  padding: 22px;
+  overflow: auto;
+  max-height: 560px;
+  overflow-wrap: anywhere;
+}
+.inspector h2 {
+  margin: 14px 0 2px;
+  font-size: 21px;
+}
+.inspector h3 {
+  margin: 20px 0 9px;
+  padding-top: 14px;
+  border-top: 1px solid #e1e7ee;
+}
+.inspector .primary {
+  margin-top: 14px;
+}
+.inspect-link {
+  display: block;
+  color: #176c63;
+  background: #f2f8f7;
+  border: none;
+  margin: 6px 0;
+  text-align: left;
+  width: 100%;
+}
+.inspector small {
+  margin-top: 5px;
+}
+@media (max-width: 900px) {
+  .netShell {
+    grid-template-columns: 1fr;
+  }
+  .inspector {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  #scene {
+    height: 400px;
+  }
+}

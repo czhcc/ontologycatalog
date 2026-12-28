@@ -13,9 +13,11 @@ public class KnowledgeIndexRepository {
       PageDAO page,
       List<PageAssetLinkDAO> links,
       Map<UUID, String> assetNames,
-      String apiName) {
+      String apiName,
+      List<String> synonyms) {
     UUID id = page.getId();
     index(session, "PAGE", id, "title", List.of(page.getDisplayName(), apiName));
+    index(session, "PAGE", id, "synonyms", synonyms);
     if (page.getDescription() != null) {
       index(session, "PAGE", id, "description", List.of(page.getDescription()));
     }

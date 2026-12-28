@@ -1,5 +1,8 @@
 import { buildDomainGraph, neighborhood } from "./domainGraph.js";
-("use strict");
+import { PROPERTY_DATATYPES, RELATIONSHIP_CARDINALITIES } from "./ucLayout.js";
+import { knowledgeTools } from "./knowledge.js";
+import { drawNetwork } from "./network.js";
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? "").replace(
@@ -10,6 +13,7 @@ const esc = (s) =>
       ],
   );
 const enc = encodeURIComponent;
+let remoteClasses = [];
 let fields = [],
   tables = [],
   domains = [],
@@ -46,7 +50,13 @@ async function run(action) {
   try {
     await action();
   } catch (e) {
-    notify(e.message, true);
+    if ($("modal").open) {
+      const error = document.createElement("p");
+      error.className = "formError";
+      error.textContent = e.message;
+      $("content").querySelector(".formError")?.remove();
+      $("content").prepend(error);
+    } else notify(e.message, true);
   }
 }
 function event(fn) {
@@ -88,6 +98,22 @@ function edit(o, k, choices, after = () => {}) {
         (k === "name" && obj.properties.includes(o)))
     )
       obj.title = v;
+    if (k === "name" && o[k]) {
+      for (const l of model.links) {
+        if (obj === o)
+          for (const key of ["from", "to", "backing"]) {
+            if (l[key] === o[k]) l[key] = v;
+          }
+        if (
+          obj?.properties.includes(o) &&
+          l.from === obj.name &&
+          l.foreignProperty === o[k]
+        )
+          l.foreignProperty = v;
+        if (tab === 1 && l.sourceLink === o[k]) l.sourceLink = v;
+        if (tab === 1 && l.targetLink === o[k]) l.targetLink = v;
+      }
+    }
     o[k] = v;
     if (!choices && obj && (k === "name" || k === "key")) {
       const title = document.querySelector(
@@ -163,6 +189,9 @@ function guard(fn) {
 }
 async function refresh() {
   domains = await request("/api/domains");
+  remoteClasses = (await request("/api/targets")).filter(
+    (t) => t.type === "CLASS",
+  );
   $("domains").innerHTML = options(
     [["", "选择领域"], ...domains.map((x) => x.domain)],
     model?.domain,
@@ -194,19 +223,40 @@ async function save(publish) {
   }
   revision = s.revision;
   dirty = saved !== JSON.stringify(model);
+  if (!dirty) model = s.model;
   await refresh();
   render();
   notify(
     publish
-      ? "已发布版本 " + revision + "，对象浏览使用此版本。"
+      ? "已发布版本 " + revision + "，领域关系图和对象浏览已更新。"
       : "草稿已保存，线上版本保持不变。",
   );
 }
 function start(example) {
   return guard(async () => {
-    const m = example
+    let m = example
       ? await request("/example.json")
       : { domain: "", description: "", objects: [], links: [] };
+    if (example && !tables.length) {
+      for (const o of m.objects) {
+        o.sources = [];
+        for (const p of o.properties) {
+          delete p.column;
+          delete p.table;
+        }
+      }
+      m.links = m.links.map(
+        ({ name, label, inverse, from, to, cardinality }) => ({
+          name,
+          label,
+          inverse,
+          from,
+          to,
+          cardinality,
+          method: "LOGICAL",
+        }),
+      );
+    }
     dialog(
       example ? "载入人员示例" : "新建业务领域",
       '<p>使用小写字母、数字、短横线或下划线。领域标识创建后保持不变。</p><input id="newId" placeholder="例如 hr" value="' +
@@ -297,14 +347,21 @@ function render() {
     : "";
   if (!model) {
     $("work").innerHTML =
-      '<article class="hero"><span class="badge">PostgreSQL · 实时映射</span><h2>从一张业务表开始建模</h2><p>选择可读的数据表，指定对象主键，再将不同来源的属性组合成对象。发布后可以查看实例，并沿关系双向查询。</p>' +
+      '<article class="hero"><span class="badge">PostgreSQL · 实时映射</span><h2>创建业务领域和本体</h2><p>无需连接业务库即可定义概念和关系。绑定 PostgreSQL 表后，还能查询真实对象及关联记录。</p>' +
       btn("新建领域", () => start(false), "primary") +
       " " +
       btn("载入人员示例", () => start(true)) +
       "</article>";
     return;
   }
-  $("title").textContent = model.domain;
+  $("title").textContent = model.subtitle
+    ? model.subtitle + " · " + model.domain
+    : model.domain;
+  $("title").style.borderLeft =
+    model.iconColor && /^#[0-9a-f]{6}$/i.test(model.iconColor)
+      ? "5px solid " + model.iconColor
+      : "";
+  $("title").title = model.iconName || "";
   const live = domains.find((x) => x.domain === model.domain)?.live;
   $("status").textContent =
     (dirty ? "未保存 · " : "") +
@@ -328,6 +385,8 @@ function render() {
     "源表目录",
     "本体检索",
     "领域关系图",
+    "知识页面",
+    "领域设置",
   ]
     .map((x, i) =>
       btn(
@@ -342,6 +401,38 @@ function render() {
       ),
     )
     .join("");
+  if ([3, 6, 7].includes(tab)) {
+    $("work").innerHTML = "<article>正在读取…</article>";
+    const token = searchId;
+    const tools = knowledgeTools({
+      model,
+      selected,
+      fields,
+      tables,
+      domains,
+      revision,
+      request,
+      btn,
+      esc,
+      dialog,
+      close,
+      table,
+      options,
+      label,
+      run,
+      notify,
+      render,
+      change,
+      guard,
+      refresh: async () => {
+        await discover();
+        render();
+      },
+      active: () => token === searchId,
+    });
+    run(tab === 3 ? tools.assets : tab === 6 ? tools.articles : tools.settings);
+    return;
+  }
   if (tab === 5) {
     $("work").innerHTML = "<article>正在加载已发布的本体…</article>";
     run(() => showGraph(searchId, live));
@@ -354,7 +445,7 @@ function render() {
   }
   if (tab === 4) {
     $("work").innerHTML =
-      '<article><h2>本体检索</h2><p>在已发布的对象、属性和关系中查找名称、API 名、表名或列名。</p><div class="row"><input id="query" style="max-width:320px" placeholder="例如 full_name">' +
+      '<article><h2>本体检索</h2><p>检索已发布的知识页、同义词、正文、对象、属性、关系、表和字段。</p><div class="row"><input id="query" style="max-width:320px" placeholder="例如 full_name">' +
       btn(
         "搜索",
         async () => {
@@ -380,27 +471,6 @@ function render() {
         "primary",
       ) +
       '</div><div id="hits"></div></article>';
-    return;
-  }
-  if (tab === 3) {
-    $("work").innerHTML =
-      '<article><div class="row"><h2>源表目录</h2>' +
-      btn("重新读取", async () => {
-        await discover();
-        render();
-      }) +
-      "</div>" +
-      table(
-        ["表名", "字段", "PG 类型", "非空唯一键", "注释"],
-        fields.map((f) => [
-          esc(f.table),
-          esc(f.column),
-          esc(f.type),
-          f.key ? "是" : "",
-          esc(f.comment),
-        ]),
-      ) +
-      "</article>";
     return;
   }
   const list = tab ? model.links : model.objects;
@@ -429,12 +499,14 @@ function render() {
                 name: "",
                 label: "",
                 inverse: "",
-                method: "FOREIGN_KEY",
+                id: crypto.randomUUID(),
+                method: "LOGICAL",
                 cardinality: "MANY_TO_ONE",
               }
             : {
                 name: "",
                 label: "",
+                id: crypto.randomUUID(),
                 key: "id",
                 title: "id",
                 sources: [],
@@ -457,16 +529,35 @@ function columns(t, key = false) {
     .filter((f) => f.table === t && (!key || f.key))
     .map((f) => [f.column, f.column + " · " + f.type]);
 }
+function notesButton(item, kind) {
+  return btn(kind === "PROPERTY" ? "详情" : "说明与关联", () =>
+    knowledgeTools({
+      model,
+      tables,
+      request,
+      btn,
+      esc,
+      dialog,
+      close,
+      options,
+      label,
+      run,
+      notify,
+      render,
+      change,
+    }).editNotes(item, kind),
+  );
+}
 function objectEditor(o) {
   const propNames = [o.key, ...o.properties.map((p) => p.name)].filter(Boolean);
-  return `<article><div class="row"><h2>对象定义</h2><div class="push">${remove(model.objects, selected)}</div></div>
+  return `<article><div class="row"><h2>对象定义</h2>${notesButton(o, "CLASS")}<div class="push">${remove(model.objects, selected)}</div></div>
     <div class="fields">${label("显示名称", edit(o, "label"))}${label("API 名", edit(o, "name"))}
     ${label("主键属性", edit(o, "key"))}${label("标题属性", edit(o, "title", propNames))}</div></article>
     <article><div class="row"><h2>数据源</h2><div class="push">${btn(
       "＋ 绑定表",
       change(() => o.sources.push({})),
     )}</div></div>
-    <p>选择各表中表示同一对象的非空唯一列。未匹配到的属性保留为空。</p>
+    <p>可先发布逻辑对象。绑定业务表时，请选择各表中表示同一对象的非空唯一列。</p>
     ${table(
       ["业务表", "对应主键", ""],
       o.sources.map((s, i) => [
@@ -478,7 +569,11 @@ function objectEditor(o) {
     <article><div class="row"><h2>属性映射</h2><div class="push">${btn(
       "＋ 添加属性",
       change(() =>
-        o.properties.push({ type: "STRING", table: o.sources[0]?.table }),
+        o.properties.push({
+          id: crypto.randomUUID(),
+          type: "STRING",
+          table: o.sources[0]?.table,
+        }),
       ),
     )}</div></div>
     ${table(
@@ -510,21 +605,22 @@ function objectEditor(o) {
               float8: "FLOAT",
             }[type] || "STRING";
         }),
-        edit(p, "type", [
-          "STRING",
-          "INT",
-          "BOOLEAN",
-          "DATE",
-          "DATETIME",
-          "DECIMAL",
-          "FLOAT",
-        ]),
-        remove(o.properties, i),
+        edit(p, "type", PROPERTY_DATATYPES),
+        notesButton(p, "PROPERTY") + " " + remove(o.properties, i),
       ]),
     )}</article>`;
 }
 function linkEditor(l) {
   const types = model.objects.map((o) => o.name).filter(Boolean);
+  const ends =
+    l.method === "LOGICAL"
+      ? [
+          ...types,
+          ...remoteClasses
+            .filter((t) => t.domain !== model.domain)
+            .map((t) => ["@" + t.id, t.domain + " / " + t.name]),
+        ]
+      : types;
   const endpoint = (to) =>
     model.links
       .filter(
@@ -536,6 +632,7 @@ function linkEditor(l) {
     l,
     "method",
     [
+      ["LOGICAL", "逻辑关系"],
       ["FOREIGN_KEY", "对象外键"],
       ["JOIN_TABLE", "中间表"],
       ["OBJECT_BACKED", "关系对象"],
@@ -551,11 +648,14 @@ function linkEditor(l) {
         "targetLink",
       ])
         delete l[k];
-      l.cardinality = v === "FOREIGN_KEY" ? "MANY_TO_ONE" : "MANY_TO_MANY";
+      l.cardinality =
+        v === "FOREIGN_KEY" || v === "LOGICAL" ? "MANY_TO_ONE" : "MANY_TO_MANY";
     },
   );
   let extra = "";
-  if (l.method === "FOREIGN_KEY") {
+  if (l.method === "LOGICAL")
+    extra = label("基数", edit(l, "cardinality", RELATIONSHIP_CARDINALITIES));
+  else if (l.method === "FOREIGN_KEY") {
     const fields =
       model.objects
         .find((x) => x.name === l.from)
@@ -580,9 +680,9 @@ function linkEditor(l) {
       label("到源端的外键关系", edit(l, "sourceLink", endpoint(l.from))) +
       label("到目标端的外键关系", edit(l, "targetLink", endpoint(l.to)));
   }
-  return `<article><div class="row"><h2>关系定义</h2><div class="push">${remove(model.links, selected)}</div></div>
+  return `<article><div class="row"><h2>关系定义</h2>${notesButton(l, "RELATIONSHIP")}<div class="push">${remove(model.links, selected)}</div></div>
     <div class="fields">${label("显示名称", edit(l, "label"))}${label("正向 API", edit(l, "name"))}${label("反向 API", edit(l, "inverse"))}</div>
-    <div class="fields">${label("源对象", edit(l, "from", types))}${label("目标对象", edit(l, "to", types))}</div></article>
+    <div class="fields">${label("源对象", edit(l, "from", ends))}${label("目标对象", edit(l, "to", ends))}</div></article>
     <article><h2>映射规则</h2><p>外键指向目标主键。中间表记录主键对，关系对象还可保存每段关系的业务属性。</p>
     <div class="fields">${label("映射方式", method)}${extra}</div></article>`;
 }
@@ -594,7 +694,12 @@ async function browse(token) {
   }
   const live = await request(base + "?live=true");
   if (token !== searchId) return;
-  const objects = live.model.objects;
+  const objects = live.model.objects.filter((o) => o.sources.length);
+  if (!objects.length) {
+    $("work").innerHTML =
+      "<article>当前版本仅包含逻辑定义。绑定业务表并发布后，即可浏览实例。</article>";
+    return;
+  }
   let type = objects[0],
     offset = 0,
     filter = "",
@@ -618,12 +723,17 @@ async function browse(token) {
     const target = objects.find((o) => o.name === result.type);
     if (live.revision !== result.revision)
       throw Error("已发布版本发生变化，请重新进入对象浏览。");
-    const directions = live.model.links.flatMap((l) => [
-      ...(l.from === target.name ? [l.name] : []),
-      ...(l.to === target.name ? [l.inverse] : []),
-    ]);
+    const directions = live.model.links
+      .filter((l) => l.method !== "LOGICAL")
+      .flatMap((l) => [
+        ...(l.from === target.name ? [l.name] : []),
+        ...(l.to === target.name ? [l.inverse] : []),
+      ]);
     const rows = result.rows;
-    const keys = [target.key, ...target.properties.map((p) => p.name)];
+    const keys = [
+      target.key,
+      ...target.properties.filter((p) => p.table).map((p) => p.name),
+    ];
     const link = live.model.links.find(
       (l) => l.name === direction || l.inverse === direction,
     );
@@ -667,7 +777,10 @@ async function browse(token) {
           "</h3>"
         : '<div class="row">' +
           select(
-            [type.key, ...type.properties.map((p) => p.name)],
+            [
+              type.key,
+              ...type.properties.filter((p) => p.table).map((p) => p.name),
+            ],
             filter,
             (v) => {
               filter = v;
@@ -723,10 +836,16 @@ async function browse(token) {
   await query();
 }
 async function discover() {
-  fields = await request("/api/tables");
+  try {
+    fields = await request("/api/tables");
+  } catch (e) {
+    fields = [];
+    notify("业务库暂不可读，仍可使用逻辑建模。", true);
+  }
   tables = [...new Set(fields.map((f) => f.table))];
-  $("connection").textContent =
-    "●  PostgreSQL   /   " + tables.length + " 张表";
+  $("connection").textContent = tables.length
+    ? "●  PostgreSQL   /   " + tables.length + " 张表"
+    : "●  逻辑建模 · 未连接业务表";
 }
 $("domains").onchange = (e) => {
   const d = e.target.value;
@@ -742,10 +861,9 @@ window.onbeforeunload = (e) => {
 };
 run(async () => {
   await refresh();
+  await discover();
   if (domains.length) await load(domains[0].domain);
   else render();
-  await discover();
-  render();
 });
 
 async function showGraph(token, live) {
@@ -757,15 +875,65 @@ async function showGraph(token, live) {
   const path = "/api/domains/" + enc(model.domain);
   const snapshot = await request(path + "?live=true");
   if (token !== searchId) return;
-  const graph = buildDomainGraph(snapshot.model);
+  const [pages, targets, assets] = await Promise.all([
+    request(path + "/pages?live=true"),
+    request("/api/targets"),
+    request("/api/assets").catch(() => []),
+  ]);
+  if (token !== searchId) return;
+  const graph = buildDomainGraph(snapshot.model, pages, targets, assets);
+  function openEditor(node) {
+    if (node.type === "article") {
+      tab = 6;
+      selected = node.data.id;
+      render();
+      return;
+    }
+    if (node.type === "table") {
+      tab = 3;
+      selected = Math.max(0, tables.indexOf(node.ref));
+      render();
+      return;
+    }
+    const list = node.type === "relationship" ? model.links : model.objects;
+    selected = list.findIndex(
+      (x) =>
+        x.id === node.data?.id ||
+        x.properties?.some((p) => p.id === node.data?.id),
+    );
+    if (selected < 0) {
+      notify("当前编辑版本中没有此定义。", true);
+      return;
+    }
+    tab = node.type === "relationship" ? 1 : 0;
+    render();
+  }
+  function overview() {
+    $("work").innerHTML =
+      '<article class="graph"><div class="row"><h2>领域关系图</h2><span class="badge">已发布 v' +
+      snapshot.revision +
+      "</span>" +
+      (objects.length ? btn("对象视角", () => draw(objects[0])) : "") +
+      btn("＋ 新增关系", () => {
+        tab = 1;
+        render();
+        document.querySelector("aside .add").click();
+      }) +
+      '<a class="push" href="' +
+      path +
+      '/export.ttl" download>↓ 导出本体 (.ttl)</a></div><section id="network"></section></article>';
+    drawNetwork($("network"), graph, openEditor);
+  }
   const objects = graph.nodes.filter((n) => n.type === "class");
   const tableCount = graph.nodes.filter((n) => n.type === "table").length;
   const cardinalities = {
     MANY_TO_ONE: "N : 1",
+    ONE_TO_MANY: "1 : N",
     ONE_TO_ONE: "1 : 1",
     MANY_TO_MANY: "N : M",
   };
   const methods = {
+    LOGICAL: "逻辑关系",
     FOREIGN_KEY: "外键",
     JOIN_TABLE: "中间表",
     OBJECT_BACKED: "关系对象",
@@ -781,7 +949,9 @@ async function showGraph(token, live) {
       .map((s) => line("主键", o.key, s.table + "." + s.column))
       .join("");
     const propRows = properties
-      .map((p) => line(p.label, p.name, p.table + "." + p.column))
+      .map((p) =>
+        line(p.label, p.name, p.table ? p.table + "." + p.column : "逻辑属性"),
+      )
       .join("");
     const branch = ({ peer, link, reverse }) => {
       const api = reverse ? link.inverse : link.name;
@@ -790,24 +960,26 @@ async function showGraph(token, live) {
           ? link.from + "." + link.foreignProperty
           : link.method === "JOIN_TABLE"
             ? link.table
-            : link.backing;
+            : link.backing || "未绑定";
       const card =
         reverse && link.cardinality === "MANY_TO_ONE"
           ? "1 : N"
-          : cardinalities[link.cardinality];
+          : reverse && link.cardinality === "ONE_TO_MANY"
+            ? "N : 1"
+            : cardinalities[link.cardinality] || "未指定";
       return `<div class="route ${reverse ? "reverse" : ""}">
         <div class="rail"><span class="edge"><b>${esc(link.label)} <em>${card}</em></b>
         <code>${esc(api)}</code><small>${methods[link.method]} · ${esc(rule)}</small></span></div>
-        <button type="button" class="peer" data-i="${event(() => draw(peer))}">
+        <button type="button" class="peer" ${peer.type === "external" ? "disabled" : ""} data-i="${event(() => draw(peer))}">
           <b>${esc(peer.name)}</b> <code>${esc(peer.ref)}</code>
-          <small>${peer.data.sources.map((s) => esc(s.table)).join(" · ")}</small>
+          <small>${(peer.data.sources || []).map((s) => esc(s.table)).join(" · ")}</small>
         </button></div>`;
     };
     $("work").innerHTML = `<article class="graph">
       <div class="row"><h2>领域关系图</h2><span class="badge">已发布 v${snapshot.revision}</span>
       <small>${objects.length} 个对象类型　${snapshot.model.links.length} 种关系　${tableCount} 张业务表</small>
       <a class="push" href="${path}/export.ttl" download>↓ 导出本体 (.ttl)</a></div>
-      <div class="row graph-menu">${objects.map((n) => btn(n.name, () => draw(n), n === focus ? "primary" : "")).join("")}</div>
+      <div class="row graph-menu">${btn("全域视图", overview)}${objects.map((n) => btn(n.name, () => draw(n), n === focus ? "primary" : "")).join("")}</div>
       <div class="canvas"><div class="focus"><div class="focus-title"><b>${esc(o.label)}</b>　${esc(o.name)}</div>
         ${keyRows}${propRows}</div>
         <div class="routes">${neighbors.map(branch).join("") || "<p>此对象暂无关联。</p>"}</div>
@@ -815,5 +987,5 @@ async function showGraph(token, live) {
       <small class="hint">箭头表示关系定义的方向，API 名从当前对象出发。点击右侧对象可继续探索。</small>
     </article>`;
   }
-  draw(objects[0]);
+  overview();
 }
