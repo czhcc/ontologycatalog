@@ -1,6 +1,6 @@
 # Ontology Catalog
 
-先定义领域、对象、属性、关系和知识页面，再按需绑定 PostgreSQL 业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。工作台和 REST API 随同一个 Spring Boot 4.0.6 应用发布。采用 Java 21、Maven、Spring Data JPA、JDBC、Flyway，前端无需单独构建。
+先定义领域、对象、属性、关系和知识页面，再按需绑定 PostgreSQL 业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
 本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。当前实现面向单管理员的本地建模和查询，**尚无登录、用户授权或行列级权限管理。请保持监听回环地址，仅接入允许该管理员读取的数据。**
 
@@ -24,6 +24,27 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 [application.yml](backend/src/main/resources/application.yml) 默认启用 [application-local.yml](backend/src/main/resources/application-local.yml)，也可显式指定 `--spring.profiles.active=local`。H2 数据文件位于**启动进程的工作目录**下的 `data/ontologycatalog.mv.db`，重启请沿用同一目录。备份前先停止应用。H2 仅保存本体、版本、索引、映射和标签等配置。切换配置库不会自动复制两个库之间的内容。
 
 **从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。
+
+## 前端独立开发
+
+先按[快速启动](#快速启动)运行后端，保留该终端。准备 Node.js 22.13 或更高版本（推荐 Node.js 24），使用 [package.json](fronted/package.json) 指定的 pnpm 11.25.0。在仓库根目录打开第二个终端。
+
+```sh
+cd fronted
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+访问 [Vite 开发服务器](http://127.0.0.1:5173/)。修改前端代码后页面会自动更新，无需重新打包 JAR。开发和预览服务器均将 `/api` 转发至 `http://127.0.0.1:8080`。如果后端在其他端口运行，可在 `fronted/.env.local` 中设置 `OC_API_TARGET=http://127.0.0.1:9090`，然后重启前端。地址中无需追加 `/api`。
+
+| 命令（在 `fronted` 目录执行） | 用途 |
+| --- | --- |
+| `pnpm add <包名>` 或 `pnpm add -D <包名>` | 添加运行或开发依赖，提交时保留 `package.json` 与 `pnpm-lock.yaml` 的变更 |
+| `pnpm test` | 运行前端测试 |
+| `pnpm build` | 生成静态站点到 `fronted/dist/`，包含人员示例数据 |
+| `pnpm preview` | 在 [4173 端口](http://127.0.0.1:4173/) 预览最近一次构建 |
+
+独立部署时将 `dist/` 的内容发布到站点根目录，并配置 Web 服务器将 `/api` 原路径转发到后端。开发和预览代理只在 Vite 运行时生效。
 
 ## 三阶段功能
 
@@ -93,7 +114,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 | [demo](demo/) | PostgreSQL 初始化脚本和 HTTP 集成测试 |
 | [docs/screenshots](docs/screenshots/) | README 使用的工作台实机截图 |
 
-根目录 [pom.xml](pom.xml) 统一管理 Spring Boot 版本并聚合后端模块。[backend/pom.xml](backend/pom.xml) 将 `fronted/src` 复制到 JAR 的 `static` 目录。前端源码只维护一份，修改后重新打包即可。构建和运行应用不依赖 Node.js，单独运行前端测试可使用 Node.js 22 及以上版本，在根目录执行 `node --test fronted/test/domainGraph.test.js`。
+根目录 [pom.xml](pom.xml) 统一管理 Spring Boot 版本并聚合后端模块。[backend/pom.xml](backend/pom.xml) 默认将 `fronted/src` 复制到 JAR 的 `static` 目录，保留无需 Node.js 的单 JAR 构建方式。该模式直接运行浏览器原生 ES 模块，不会自动使用 Vite 的 `dist` 产物。
 
 ## 本地演示
 
@@ -123,7 +144,7 @@ curl -fsS 'http://127.0.0.1:8080/api/domains/hr/objects/Department/links/employe
 ### 验证
 
 - `mvn clean verify` 运行 Java 测试，覆盖映射校验、H2 迁移、版本并发、引用保护与事务回滚，并打包工作台。
-- `node --test fronted/test/domainGraph.test.js` 测试图构建、方向与布局。
+- `pnpm --dir fronted test` 在仓库根目录运行前端图构建、方向与布局测试。
 - `python3 demo/workspace.py` 对运行中的服务验证逻辑模型、跨领域引用、知识页面与删除保护。无需业务库，成功后清理测试领域。
 - 两个 HTTP 脚本默认请求 `http://127.0.0.1:8080`，可用 `OC_TEST_URL` 指定服务地址。
 

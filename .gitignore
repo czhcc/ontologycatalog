@@ -3,6 +3,10 @@ target/
 *.iml
 .vscode/
 .env
+.env.local
+.env.*.local
+node_modules/
+fronted/dist/
 *.log
 .DS_Store
 .codex/

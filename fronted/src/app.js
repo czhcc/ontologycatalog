@@ -235,7 +235,7 @@ async function save(publish) {
 function start(example) {
   return guard(async () => {
     let m = example
-      ? await request("/example.json")
+      ? await request(new URL("./example.json", import.meta.url))
       : { domain: "", description: "", objects: [], links: [] };
     if (example && !tables.length) {
       for (const o of m.objects) {
