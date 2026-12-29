@@ -41,9 +41,10 @@ export const dirty = computed(
 export const live = computed(
   () => domains.value.find((d) => d.domain === model.value.domain)?.live,
 );
-export const base = computed(
-  () => "/api/domains/" + encodeURIComponent(model.value.domain),
-);
+function domainPath(code: string) {
+  return "/api/domains/" + encodeURIComponent(code);
+}
+export const base = computed(() => domainPath(model.value.domain));
 export function navigate(index: number, id = "") {
   tab.value = index;
   selection.value = id;
@@ -104,9 +105,7 @@ export async function load(domain: string) {
   if (!domain || busy.value || !(await discard())) return;
   busy.value = true;
   try {
-    const s = await request<Snapshot>(
-      "/api/domains/" + encodeURIComponent(domain),
-    );
+    const s = await request<Snapshot>(domainPath(domain));
     replace(s.model, s.revision);
   } finally {
     busy.value = false;
@@ -125,16 +124,31 @@ export async function validate(m: Model) {
   checkDomainName(m);
   await request("/api/validate", "POST", m);
 }
+function writeModel(m: Model, expected: number, publish: boolean) {
+  return request<Snapshot>(
+    domainPath(m.domain) + "?expected=" + expected + "&publish=" + publish,
+    "PUT",
+    m,
+  );
+}
+export async function createDraft(m: Model) {
+  // Keep the current editor intact until the server confirms a new revision.
+  const saved = await writeModel(m, 0, false);
+  const { domain, subtitle, tagKey } = saved.model;
+  domains.value.push({
+    domain,
+    subtitle,
+    tag_key: tagKey ?? domain,
+    revision: saved.revision,
+  });
+  replace(saved.model, saved.revision);
+}
 export async function save(publish: boolean) {
   if (busy.value) return;
   checkDomainName(model.value);
   busy.value = true;
   try {
-    const s = await request<Snapshot>(
-      base.value + "?expected=" + revision.value + "&publish=" + publish,
-      "PUT",
-      model.value,
-    );
+    const s = await writeModel(model.value, revision.value, publish);
     model.value = normalize(s.model);
     revision.value = s.revision;
     baseline.value = JSON.stringify(model.value);

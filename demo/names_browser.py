@@ -39,12 +39,15 @@ with sync_playwright() as pw:
         expect(t.locator("main > header")).not_to_contain_text("未保存")
         return t.request.get(url + "/api/domains/" + code + "?live=true").json()["model"]
 
+    def login():
+        t.locator("#username").fill(os.getenv("OC_ADMIN_USER", "admin"))
+        t.locator("#password").fill(os.getenv("OC_ADMIN_PASSWORD", "123456"))
+        click("登录")
+        expect(t.locator(".workspace")).to_have_attribute("aria-busy", "false")
+
     t.goto(url, wait_until="networkidle")
-    t.locator("#username").fill(os.getenv("OC_ADMIN_USER", "admin"))
-    t.locator("#password").fill(os.getenv("OC_ADMIN_PASSWORD", "123456"))
-    click("登录")
+    login()
     switcher = t.locator(".switcher .el-select")
-    t.locator("nav button").filter(has_text="对象类型").wait_for()
     if "人力资源" not in switcher.inner_text():
         switcher.click()
         t.locator(".el-select-dropdown:visible .el-select-dropdown__item").filter(has_text="人力资源").first.click()
@@ -86,8 +89,30 @@ with sync_playwright() as pw:
     t.locator("#newDescription").fill("管理员工、部门、项目和任职关系。")
     snap("domain-create")
     t.locator("#newId").fill(code)
+    # A rejected creation must not replace the current editor or clear the form.
+    path = url + "/api/domains/" + code
+    t.route(path + "?*", lambda route: route.fulfill(status=409, json={"message": "创建冲突"}), times=1)
+    click("开始建模")
+    expect(t.get_by_text("创建冲突", exact=True)).to_be_visible()
+    expect(t.locator("#newName")).to_have_value("员工中心")
+    expect(t.locator("#newId")).to_have_value(code)
+    expect(switcher).to_contain_text("人力资源")
     click("开始建模")
     expect(switcher).to_contain_text("员工中心")
+    expect(t.locator("main > header")).not_to_contain_text("未保存")
+    saved = t.request.get(path).json()
+    assert saved["revision"] == 1 and not saved["published"]
+    assert saved["model"]["objects"] == [] and saved["model"]["links"] == []
+    # No explicit Save or Publish between creation and logout.
+    click("退出登录")
+    login()
+    switcher.click()
+    option = t.locator(".el-select-dropdown:visible .el-select-dropdown__item").filter(has_text=code)
+    expect(option).to_have_count(1)
+    option.click()
+    expect(switcher).to_contain_text("员工中心")
+    expect(t.locator("main > header")).to_contain_text("编辑 v1")
+    print("PASS initial draft survives logout, relogin and domain selection")
     click("模型 JSON")
     editor = t.locator(".el-dialog textarea:visible")
     model = json.loads(editor.input_value())

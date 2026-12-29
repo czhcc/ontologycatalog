@@ -100,7 +100,7 @@ with sync_playwright() as pw:
         click("检查映射")
         t.get_by_text("检查通过").first.wait_for()
         click("发布")
-        t.get_by_text("在线 v1").first.wait_for()
+        t.get_by_text("在线 v2").first.wait_for()
         nav("对象浏览")
         t.get_by_text("P3", exact=True).first.wait_for()
         assert not errors,errors

@@ -53,6 +53,7 @@ import {
   base,
   currentDomainName,
   busy,
+  createDraft,
   dirty,
   discover,
   discard,
@@ -164,14 +165,9 @@ const modal = ref(""),
   raw = ref(""),
   versions = ref<Version[]>([]),
   starting = ref(true);
-// Include the current unsaved domain so the selector never falls back to its code.
-const choices = computed(() => {
-  const list = domains.value;
-  if (!model.value.domain) return list;
-  if (list.some((d) => d.domain === model.value.domain))
-    return list.map((d) => (d.domain === model.value.domain ? model.value : d));
-  return [...list, model.value];
-});
+const choices = computed(() =>
+  domains.value.map((d) => (d.domain === model.value.domain ? model.value : d)),
+);
 const counts = computed(() => [
   model.value.objects.length,
   model.value.links.length,
@@ -184,7 +180,8 @@ async function start(demo = false) {
   newDescription.value = demo ? example.description : "";
   modal.value = "new";
 }
-function create() {
+async function create() {
+  if (busy.value) return;
   const error = domainError(newName.value, domain.value, domains.value);
   if (error) return ElMessage.warning(error);
   const m: Model = sample.value
@@ -196,8 +193,16 @@ function create() {
   m.domain = domain.value;
   m.subtitle = newName.value.trim();
   m.description = newDescription.value.trim();
-  replace(m, 0);
-  modal.value = "";
+  busy.value = true;
+  try {
+    await createDraft(m);
+    modal.value = "";
+    ElMessage.success("领域已创建并保存为草稿");
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : "领域创建失败，请重试");
+  } finally {
+    busy.value = false;
+  }
 }
 async function apply() {
   const m: Model = JSON.parse(raw.value);
@@ -443,6 +448,9 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
     </div>
     <ElDialog
       :model-value="!!modal"
+      :show-close="!busy"
+      :close-on-click-modal="!busy"
+      :close-on-press-escape="!busy"
       @close="modal = ''"
       :width="modal === 'new' ? 460 : 760"
       :title="
@@ -460,6 +468,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           >领域名称
           <ElInput
             id="newName"
+            :disabled="busy"
             v-model.trim="newName"
             placeholder="例如 人力资源"
             maxlength="280"
@@ -471,6 +480,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           >领域编码
           <ElInput
             id="newId"
+            :disabled="busy"
             v-model.trim="domain"
             placeholder="例如 hr"
             maxlength="63"
@@ -485,6 +495,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           >领域描述（选填）
           <ElInput
             id="newDescription"
+            :disabled="busy"
             v-model="newDescription"
             type="textarea"
             :rows="3"
@@ -492,6 +503,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             placeholder="例如 管理人员、部门与任职关系"
           />
         </label>
+        <small>点击「开始建模」会保存首版草稿。后续修改请手动保存或发布。</small>
       </div>
       <template v-if="modal === 'json'"
         ><p>可复制配置或粘贴新模型，领域编码须与当前领域一致。</p>
@@ -524,10 +536,11 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
         ></template
       >
       <template #footer v-if="modal !== 'history'"
-        ><ElButton @click="modal = ''">取消</ElButton
+        ><ElButton :disabled="busy" @click="modal = ''">取消</ElButton
         ><ElButton
           type="primary"
           :icon="Select"
+          :loading="busy"
           @click="modal === 'new' ? create() : apply()"
           >{{ modal === "new" ? "开始建模" : "应用到编辑区" }}</ElButton
         ></template
