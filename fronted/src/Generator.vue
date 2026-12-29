@@ -49,6 +49,7 @@ import {
   type Result,
   type FieldPlan,
 } from "./generation";
+import { caption } from "./model";
 import Picker from "./Picker.vue";
 import GenerationPreview from "./GenerationPreview.vue";
 const steps = ["选择数据表", "确认对象", "属性映射", "关系映射", "预览与保存"];
@@ -70,8 +71,6 @@ const blocked = computed(
     (!!revision.value ||
       !!model.value.objects.length ||
       !!model.value.links.length ||
-      !!model.value.description ||
-      !!model.value.subtitle ||
       !!model.value.iconName ||
       !!model.value.tagKey ||
       !!model.value.iconColor),
@@ -243,18 +242,30 @@ async function advance() {
     }
   }
   if (step.value === 3) {
-    result.value = await request<Result>(path("preview"), "POST", {
-      plans: plans.value,
-    });
+    if (!revision.value && !model.value.subtitle?.trim())
+      throw Error("请在领域设置中填写领域名称");
+    result.value = await request<Result>(
+      path("preview"),
+      "POST",
+      generationInput(),
+    );
   }
   step.value++;
+}
+// A new domain has no saved base from which the server can read its name.
+function generationInput() {
+  const { subtitle, description } = model.value;
+  return {
+    plans: plans.value,
+    ...(revision.value ? {} : { subtitle, description }),
+  };
 }
 async function submit() {
   if (!result.value || !result.value.preview.changes.length) return;
   busy.value = true;
   try {
     const snapshot = await request<Snapshot>(path("draft"), "POST", {
-      plans: plans.value,
+      ...generationInput(),
       token: result.value.token,
     });
     replace(snapshot.model, snapshot.revision);
@@ -400,8 +411,10 @@ onMounted(fetchTables);
                   </td>
                   <td>{{ t.columns.length }}</td>
                   <td>
-                    <ElTag v-for="k in keys(t)" :key="k">{{ k }}</ElTag
-                    ><small v-if="!keys(t).length">无可用键</small>
+                    <ElTag v-for="k in keys(t)" :key="k">{{ k }}</ElTag><small
+                      v-if="!keys(t).length"
+                      >无可用键</small
+                    >
                   </td>
                   <td>{{ t.foreignKeys.length }}</td>
                   <td>{{ t.indexes.length }}</td>
@@ -479,8 +492,8 @@ onMounted(fetchTables);
                   <th width="17%">来源表</th>
                   <th width="15%">用途</th>
                   <th width="16%">来源键</th>
-                  <th width="14%">对象 API</th>
-                  <th width="15%">显示名称</th>
+                  <th width="15%">对象名称</th>
+                  <th width="14%">对象编码</th>
                   <th>推导依据</th>
                 </tr>
               </thead>
@@ -517,13 +530,13 @@ onMounted(fetchTables);
                   <template v-else-if="isObject(p)"
                     ><td>
                       <ElInput
-                        v-model="p.name"
+                        v-model="p.label"
                         :disabled="p.role === 'EXISTING'"
                       />
                     </td>
                     <td>
                       <ElInput
-                        v-model="p.label"
+                        v-model="p.name"
                         :disabled="p.role === 'EXISTING'"
                       /></td
                   ></template>
@@ -535,8 +548,7 @@ onMounted(fetchTables);
                   <td>
                     <span class="level" :class="p.confidence">{{
                       confidence[p.confidence]
-                    }}</span
-                    >{{ p.reason }}
+                    }}</span>{{ p.reason }}
                   </td>
                 </tr>
               </tbody>
@@ -556,7 +568,7 @@ onMounted(fetchTables);
                 v-for="p in objects"
                 :key="p.table"
                 :value="p.table"
-                :label="p.table"
+                :label="caption(p.label, p.table)"
             /></ElSelect>
           </div>
           <div v-if="current" class="scroll">
@@ -566,8 +578,8 @@ onMounted(fetchTables);
                   <th width="85">采用</th>
                   <th>物理列</th>
                   <th>类型映射</th>
-                  <th>属性 API</th>
-                  <th>显示名称</th>
+                  <th>属性名称</th>
+                  <th>属性编码</th>
                   <th>字段注释</th>
                 </tr>
               </thead>
@@ -598,19 +610,20 @@ onMounted(fetchTables);
                   >
                     沿用目标对象主键
                   </td>
-                  <td v-else-if="f.column === current.key" colspan="2">
-                    <ElInput v-model="f.name" />
-                  </td>
+                  <template v-else-if="f.column === current.key">
+                    <td>{{ current.label }}编号</td>
+                    <td><ElInput v-model="f.name" /></td>
+                  </template>
                   <template v-else
                     ><td>
                       <ElInput
-                        v-model="f.name"
+                        v-model="f.label"
                         :disabled="!f.include || bound(current, f)"
                       />
                     </td>
                     <td>
                       <ElInput
-                        v-model="f.label"
+                        v-model="f.name"
                         :disabled="!f.include || bound(current, f)"
                       /></td
                   ></template>
@@ -647,9 +660,9 @@ onMounted(fetchTables);
                   <th width="65">采用</th>
                   <th width="18%">源字段</th>
                   <th width="16%">目标表</th>
-                  <th width="14%">正向 API</th>
-                  <th width="17%">反向 API</th>
-                  <th width="13%">名称</th>
+                  <th width="13%">关系名称</th>
+                  <th width="14%">正向编码</th>
+                  <th width="17%">反向编码</th>
                   <th>推导依据</th>
                 </tr>
               </thead>
@@ -666,14 +679,13 @@ onMounted(fetchTables);
                       @change="f.enabled = !!f.target"
                     />
                   </td>
+                  <td><ElInput v-model="f.link.label" /></td>
                   <td><ElInput v-model="f.link.name" /></td>
                   <td><ElInput v-model="f.link.inverse" /></td>
-                  <td><ElInput v-model="f.link.label" /></td>
                   <td>
                     <span class="level" :class="f.confidence">{{
                       confidence[f.confidence]
-                    }}</span
-                    >{{ f.reason || "人工指定" }}
+                    }}</span>{{ f.reason || "人工指定" }}
                   </td>
                 </tr>
               </tbody>
@@ -690,9 +702,9 @@ onMounted(fetchTables);
                     <th width="15%">来源</th>
                     <th width="17%">源列与对象来源</th>
                     <th width="17%">目标列与对象来源</th>
-                    <th>正向 API</th>
-                    <th>反向 API</th>
-                    <th width="14%">名称</th>
+                    <th width="14%">关系名称</th>
+                    <th>正向编码</th>
+                    <th>反向编码</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -723,9 +735,9 @@ onMounted(fetchTables);
                         @update:model-value="assign(p, p[k], $event!)"
                       />
                     </td>
+                    <td><ElInput v-model="p.link.label" /></td>
                     <td><ElInput v-model="p.link.name" /></td>
                     <td><ElInput v-model="p.link.inverse" /></td>
-                    <td><ElInput v-model="p.link.label" /></td>
                   </tr>
                 </tbody>
               </table></div

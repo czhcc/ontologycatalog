@@ -26,7 +26,7 @@ class GenerationApi {
     this.json = json;
   }
 
-  record Input(List<Plan> plans, String token) {}
+  record Input(List<Plan> plans, String token, String subtitle, String description) {}
 
   record Result(GenerationDraft.Preview preview, String token) {}
 
@@ -35,7 +35,7 @@ class GenerationApi {
     return source == null ? metadata.read() : metadata.read(source);
   }
 
-  private Model base(String domain, long expected) {
+  private Model base(String domain, long expected, Input seed) {
     MappingValidator.domain(domain);
     require(expected >= 0, "版本无效");
     Catalog.Snapshot current;
@@ -43,7 +43,10 @@ class GenerationApi {
       current = catalog.load(domain, false, null);
     } catch (Catalog.Missing e) {
       if (expected != 0) throw new Catalog.Conflict();
-      return new Model(domain, null, List.of(), List.of());
+      if (seed == null) return new Model(domain, null, List.of(), List.of());
+      // Include the initial display name and description in both preview and confirmation.
+      return new Model(
+          domain, seed.description(), List.of(), List.of(), seed.subtitle(), null, null, null);
     }
     if (current.revision() != expected) throw new Catalog.Conflict();
     return current.model();
@@ -52,7 +55,7 @@ class GenerationApi {
   @PostMapping("/domains/{domain}/generation/analyze")
   List<Plan> analyze(
       @PathVariable String domain, @RequestParam long expected, @RequestBody List<String> tables) {
-    Model original = base(domain, expected);
+    Model original = base(domain, expected, null);
     require(tables != null && !tables.isEmpty(), "请选择数据表");
     var set = new HashSet<>(tables);
     var available = metadata.read();
@@ -64,7 +67,7 @@ class GenerationApi {
   @PostMapping("/domains/{domain}/generation/preview")
   Result preview(
       @PathVariable String domain, @RequestParam long expected, @RequestBody Input input) {
-    Model original = base(domain, expected);
+    Model original = base(domain, expected, input);
     var tables = metadata.read();
     var draft = GenerationDraft.build(original, tables, input.plans());
     validator.check(draft.model());

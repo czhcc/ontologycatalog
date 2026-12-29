@@ -10,12 +10,15 @@ import {
 } from "@element-plus/icons-vue";
 import {
   buildDomainGraph,
+  endpointName,
   neighborhood,
   type GraphNode,
+  type NodeData,
   type GraphData,
 } from "./domainGraph";
 import { drawNetwork, labels, colors, edgeText, relationNode } from "./network";
 import {
+  directionName,
   methods,
   type Snapshot,
   type Link,
@@ -25,13 +28,33 @@ import {
 } from "./model";
 import { api, type Results } from "./knowledge";
 import { request } from "./api";
-import { currentUser, isAdmin, base, model, navigate } from "./workspace";
+import {
+  currentUser,
+  isAdmin,
+  base,
+  model,
+  navigate,
+  withDomainNames,
+} from "./workspace";
 const graph = shallowRef<GraphData>(),
   focus = shallowRef<GraphNode>(),
   chosen = shallowRef<GraphNode>();
 const objects = computed(
   () => graph.value?.nodes.filter((n) => n.type === "class") ?? [],
 );
+function mappingName(link: NodeData) {
+  if (link.method === "FOREIGN_KEY") {
+    const source = objects.value.find((o) => o.ref === link.from);
+    const property = source?.data.properties?.find(
+      (p) => p.name === link.foreignProperty,
+    );
+    return [
+      source?.name || link.from,
+      property?.label || link.foreignProperty,
+    ].join(" · ");
+  }
+  return link.table || endpointName(graph.value, link.backing) || "未绑定";
+}
 const neighbors = computed(() =>
   focus.value && graph.value
     ? neighborhood(graph.value, focus.value).neighbors
@@ -107,7 +130,12 @@ onMounted(async () => {
     request<Target[]>("/api/targets"),
     request<Asset[]>("/api/assets").catch(() => []),
   ]);
-  graph.value = buildDomainGraph(snapshot.model, pages, targets, assets);
+  graph.value = buildDomainGraph(
+    snapshot.model,
+    pages,
+    withDomainNames(targets),
+    assets,
+  );
 });
 let loaded = false;
 watch(
@@ -245,14 +273,15 @@ function cardinality(l: Link, reverse: boolean) {
           <p v-if="chosen.data.notes?.body">{{ chosen.data.notes.body }}</p>
           <small class="identity">{{ chosen.data.id }}</small>
           <template v-if="chosen.type === 'relationship'"
-            ><p>{{ chosen.data.from }} → {{ chosen.data.to }}</p>
+            ><p>
+              {{ endpointName(graph, chosen.data.from) }} →
+              {{ endpointName(graph, chosen.data.to) }}
+            </p>
             <small>{{
               [
                 chosen.data.cardinality,
-                chosen.data.method,
-                chosen.data.table ||
-                  chosen.data.foreignProperty ||
-                  chosen.data.backing,
+                chosen.data.method && methods[chosen.data.method],
+                mappingName(chosen.data),
               ]
                 .filter(Boolean)
                 .join(" · ")
@@ -348,16 +377,11 @@ function cardinality(l: Link, reverse: boolean) {
             <div class="rail">
               <span class="edge"
                 ><b
-                  >{{ link.label }} <em>{{ cardinality(link, reverse) }}</em></b
+                  >{{ directionName(link, reverse) }}
+                  <em>{{ cardinality(link, reverse) }}</em></b
                 >
-                <code>{{ reverse ? link.inverse : link.name }}</code
-                ><small
-                  >{{ methods[link.method] }} ·
-                  {{
-                    link.method === "FOREIGN_KEY"
-                      ? link.from + "." + link.foreignProperty
-                      : link.table || link.backing || "未绑定"
-                  }}</small
+                <code>{{ reverse ? link.inverse : link.name }}</code><small
+                  >{{ methods[link.method] }} · {{ mappingName(link) }}</small
                 ></span
               >
             </div>
@@ -366,8 +390,7 @@ function cardinality(l: Link, reverse: boolean) {
               :disabled="peer.type === 'external'"
               @click="focus = peer"
             >
-              <b>{{ peer.name }}</b> <code>{{ peer.ref }}</code
-              ><small>{{
+              <b>{{ peer.name }}</b> <code>{{ peer.ref }}</code><small>{{
                 peer.data.sources?.map((s) => s.table).join(" · ")
               }}</small>
             </button>
@@ -376,7 +399,7 @@ function cardinality(l: Link, reverse: boolean) {
         </div>
       </div>
       <small
-        >箭头表示定义方向，API 名从当前对象出发。点击右侧对象可继续探索。</small
+        >箭头表示定义方向，关系编码从当前对象出发。点击右侧对象可继续探索。</small
       >
     </template>
   </article>

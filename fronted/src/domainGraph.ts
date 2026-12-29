@@ -1,6 +1,7 @@
 // Adapted from Unity Catalog ui-new/web/src/lib/domainGraph.ts (Apache-2.0).
 // The published snapshot replaces protobuf pages. Keep each relationship as a
 // directed edge even when its endpoint pair is shared with another relationship.
+import { displayDomain } from "./model.ts";
 import type {
   Model,
   Edition,
@@ -47,6 +48,13 @@ export interface GraphData {
   edges: Edge[];
   unavailableRelationships: number;
 }
+export function endpointName(graph: GraphData | undefined, code?: string) {
+  if (!code) return "";
+  const id = code.startsWith("@")
+    ? "external:" + code.slice(1)
+    : "class:" + code;
+  return graph?.nodes.find((n) => n.id === id)?.name ?? code;
+}
 export function buildDomainGraph(
   model: Model,
   pages: Edition[] = [],
@@ -69,7 +77,7 @@ export function buildDomainGraph(
     nodes.push({ id, type, ref, name, data, degree: 0 });
     return id;
   };
-  addNode("domain", model.domain, model.domain, model);
+  addNode("domain", model.domain, displayDomain(model), model);
   const addTypedEdge = (
     type: string,
     from: string,
@@ -112,7 +120,7 @@ export function buildDomainGraph(
         addNode(
           "external",
           target.id,
-          target.domain + " / " + target.name,
+          (target.domainName || target.domain) + " / " + target.name,
           target,
         ),
       );
@@ -171,7 +179,12 @@ export function buildDomainGraph(
       } else if (!target) {
         const t = targets.find((t) => t.id === ref.target);
         if (!t) continue;
-        target = addNode("external", t.id, t.domain + " / " + t.name, t);
+        target = addNode(
+          "external",
+          t.id,
+          (t.domainName || t.domain) + " / " + t.name,
+          t,
+        );
         byUuid.set(t.id, target);
       }
       ensure(target);

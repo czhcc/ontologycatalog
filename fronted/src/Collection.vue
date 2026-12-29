@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { caption } from "./model";
 import { ref, computed, onMounted } from "vue";
 import {
   ElAlert,
@@ -28,6 +29,7 @@ import {
   tab,
   selection,
   domains,
+  domainName,
   navigate,
   confirmAction,
   busy,
@@ -256,15 +258,14 @@ function selectFiles(event: Event) {
             <tbody>
               <tr v-for="s in list" :key="s.id">
                 <td>
-                  <strong>{{ s.name }}</strong
-                  ><small
+                  <strong>{{ s.name }}</strong><small
                     >{{ kinds[s.kind]
                     }}{{
                       s.kind === "POSTGRES_METADATA" ? " · " + s.dataSource : ""
                     }}</small
                   >
                 </td>
-                <td>{{ s.domain || "按资产标签" }}</td>
+                <td>{{ s.domain ? domainName(s.domain) : "按资产标签" }}</td>
                 <td>
                   <ElButton link type="primary" @click="navigate(9, s.id)"
                     >{{ s.count }} 条</ElButton
@@ -333,7 +334,8 @@ function selectFiles(event: Event) {
                 ><ElOption
                   v-for="d in domains"
                   :key="d.domain"
-                  :value="d.domain" /></ElSelect
+                  :value="d.domain"
+                  :label="caption(d.subtitle, d.domain)" /></ElSelect
             ></label>
           </div>
           <label v-if="editing.kind === 'POSTGRES_METADATA'"
@@ -523,8 +525,9 @@ function selectFiles(event: Event) {
             <tbody>
               <tr v-for="i in preview" :key="i.externalId">
                 <td>
-                  <strong>{{ i.title }}</strong
-                  ><small>{{ i.externalId }}</small>
+                  <strong>{{ i.title }}</strong><small>{{
+                    i.externalId
+                  }}</small>
                 </td>
                 <td>
                   {{ i.body.slice(0, 220) }}{{ i.body.length > 220 ? "…" : "" }}
@@ -562,8 +565,9 @@ function selectFiles(event: Event) {
             <tbody>
               <tr v-for="r in rows" :key="r.id">
                 <td>
-                  <strong>{{ r.source }}</strong
-                  ><small>RUN · {{ r.runId }}</small>
+                  <strong>{{ r.source }}</strong><small
+                    >RUN · {{ r.runId }}</small
+                  >
                 </td>
                 <td>{{ stamp(r.started) }}</td>
                 <td>

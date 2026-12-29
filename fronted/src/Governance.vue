@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { caption } from "./model";
 import { ref, onMounted, computed } from "vue";
 import {
   ElInput,
@@ -269,8 +270,9 @@ onMounted(refresh);
               :value="u.username"
               :label="u.display_name + ' · ' + u.username"
           /></ElSelect>
-          <ElTag v-if="actor">{{ roles[actor.role] }}</ElTag
-          ><span>角色决定授权上限，未授权默认不可访问。</span>
+          <ElTag v-if="actor">{{ roles[actor.role] }}</ElTag><span
+            >角色决定授权上限，未授权默认不可访问。</span
+          >
           <ElButton type="primary" class="push" :icon="Check" @click="authorize"
             >保存权限</ElButton
           >
@@ -280,8 +282,7 @@ onMounted(refresh);
             <section class="card6">
               <h3>领域权限</h3>
               <div v-for="d in domains" :key="d.domain" class="row line6">
-                <b>{{ d.subtitle || d.domain }}</b
-                ><ElSelect
+                <b>{{ caption(d.subtitle, d.domain) }}</b><ElSelect
                   class="push"
                   style="width: 130px"
                   v-model="grants.domains[d.domain]"

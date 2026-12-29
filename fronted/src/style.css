@@ -212,6 +212,10 @@ header {
   color: var(--muted);
 }
 header strong {
+  max-width: min(26vw, 360px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--ink);
   font-size: 16px;
 }

@@ -2,18 +2,19 @@
 import { onMounted, ref, shallowRef } from "vue";
 import { ElButton, ElTag, ElAlert } from "element-plus";
 import { Plus, Minus } from "@element-plus/icons-vue";
-import { buildDomainGraph, type GraphNode } from "./domainGraph";
+import { caption } from "./model";
+import { buildDomainGraph, endpointName, type GraphNode } from "./domainGraph";
 import { drawNetwork, labels } from "./network";
 import { targets } from "./workspace";
 import type { Result } from "./generation";
 const props = defineProps<{ preview: Result["preview"] }>();
+const graph = buildDomainGraph(props.preview.model, [], targets.value);
 const scene = ref<SVGSVGElement>(),
   chosen = shallowRef<GraphNode>(),
   scale = ref(100);
 let controls: ReturnType<typeof drawNetwork>;
 onMounted(() => {
   if (!objects.length) return;
-  const graph = buildDomainGraph(props.preview.model, [], targets.value);
   controls = drawNetwork(
     scene.value!,
     graph,
@@ -23,6 +24,18 @@ onMounted(() => {
   );
 });
 const { objects, links } = props.preview.model;
+function changeName(kind: string, code: string) {
+  if (kind === "属性") {
+    const [owner, field] = code.split(".");
+    const object = objects.find((o) => o.name === owner);
+    const property = object?.properties.find((p) => p.name === field);
+    return property
+      ? caption(object?.label + " / " + property.label, code)
+      : code;
+  }
+  const entries = kind === "对象" || kind === "合并来源" ? objects : links;
+  return caption(entries.find((item) => item.name === code)?.label, code);
+}
 </script>
 <template>
   <ElAlert
@@ -74,18 +87,19 @@ const { objects, links } = props.preview.model;
           >{{ chosen.data.key }} ← {{ s.table }}.{{ s.column }}</small
         >
         <small v-for="p in chosen.data.properties" :key="p.name"
-          >{{ p.name }} ←
+          >{{ caption(p.label, p.name) }} ←
           {{ p.table ? p.table + "." + p.column : p.type }}</small
         >
         <small v-if="chosen.type === 'relationship'"
-          >{{ chosen.data.from }} → {{ chosen.data.to }} ·
+          >{{ endpointName(graph, chosen.data.from) }} →
+          {{ endpointName(graph, chosen.data.to) }} ·
           {{ chosen.data.method }}</small
         ></template
       >
       <h3>增量差异 · {{ preview.changes.length }}</h3>
       <p v-if="!preview.changes.length">已有映射全部保留，没有新增项。</p>
       <div v-for="(c, i) in preview.changes" :key="i" class="delta">
-        <b>＋ {{ c.kind }}　{{ c.name }}</b
+        <b>＋ {{ c.kind }}　{{ changeName(c.kind, c.name) }}</b
         ><small>{{ c.source }}</small>
       </div>
     </div>

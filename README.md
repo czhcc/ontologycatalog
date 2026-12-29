@@ -29,6 +29,24 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 **从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。
 
+## 业务名称与编码
+
+在左上角点击「＋」，填写**领域名称**和**领域编码**，可选填领域描述。名称可以使用中文，编码是接口、映射和权限使用的唯一标识。点击「开始建模」进入编辑区，再保存草稿或发布。也可以直接打开「本体生成」选择业务表，预览和保存生成草稿时会保留新领域的名称与描述。
+
+![新建领域时分别填写中文名称、英文编码和描述](docs/screenshots/domain-create.png)
+
+| 定义 | 界面名称 | 编码示例 | 保存到模型 JSON 的字段 |
+| --- | --- | --- | --- |
+| 领域 | 人力资源 | `hr` | 名称 `subtitle`，编码 `domain` |
+| 对象类型 | 人员 | `Person` | 名称 `label`，编码 `name` |
+| 属性 | 姓名 | `name` | 名称 `label`，编码 `name`，物理列为 `hr.people.full_name` |
+| 关系类型 | 当前部门 | 正向 `department`，反向 `employees` | 名称 `label`，正向编码 `name`，反向编码 `inverse` |
+
+- **领域编码**以小写英文字母开头，可以包含小写字母、数字、短横线和下划线，最长 63 位。创建后不可修改。领域名称最长 280 个字符，可在「系统管理 → 领域设置」修改。
+- **对象、属性和关系编码**以英文字母开头，可以包含英文字母、数字和下划线，最长 63 位。名称最长 200 个字符。只想改界面文字时修改名称即可，编码变更会影响按编码调用的外部客户端。
+- **查看与查询**时，领域切换、关系端点、对象浏览、图谱、知识引用和权限配置优先显示名称。需要区分时同时列出编码。反向遍历显示「当前部门（反向）」，请求仍使用 `employees`。业务表、物理列、模型 JSON 和 API 参数保留原始标识。
+- **兼容旧模型**。原「副标题」沿用为领域名称，没有名称的旧领域仍显示编码。补填后发布即可，无需迁移数据库或重建映射。已发布领域的草稿与在线版本保持独立。
+
 ## 多数据源管理与动态映射
 
 **对象类型里没有表可选时**，在「数据源」区域点击「配置数据源」，或从左侧「数据管理 → 数据源管理」进入。只有系统管理员可以管理连接。配置库负责保存本体、授权、业务连接和加密后的密码。H2 和 PostgreSQL 都可以作为配置库，业务库通过 JDBC 连接。
@@ -134,7 +152,7 @@ pnpm dev
 | 阶段 | 工作台操作 | 保存和发布规则 |
 | --- | --- | --- |
 | 一 · 模型与映射 | 可先定义无来源对象、未绑定属性和纯逻辑关系，再逐步选择表与列 | 对象、属性、关系有稳定 UUID。改名时保留 ID，发布只更新变化的页面及其索引、映射，历史版本可载入后重新发布 |
-| 二 · 领域与知识 | 编辑领域副标题、图标、颜色和标签键，维护独立知识页、负责人、Markdown 正文、同义词与引用 | 知识页独立保存草稿和发布记录。支持类与关系的继承和等价、类替代、来源和关联资产。发布校验目标类型与继承环，已发布引用会阻止目标删除 |
+| 二 · 领域与知识 | 编辑领域名称、图标、颜色和标签键，维护独立知识页、负责人、Markdown 正文、同义词与引用 | 知识页独立保存草稿和发布记录。支持类与关系的继承和等价、类替代、来源和关联资产。发布校验目标类型与继承环，已发布引用会阻止目标删除 |
 | 三 · 图谱与资产 | 全域视图支持自动布局、平移、缩放、图层切换、详情和关系编辑，资产视图显示表字段与标签归属 | 图谱以发布版本为准。Schema 标签由表继承，标签键匹配领域的 `tagKey`。标签只写入配置库，不改业务表 |
 | 四 · 本体生成与数据映射 | 按 Schema 选表，确认对象、属性、外键和多对多关系，查看未发布关系图和新增映射 | 分析与预览不写库。保存前复核版本、表结构和生成结果，仅追加新增项。手动发布后才能在线查询 |
 | 五 · 知识采集与治理 | 左侧导航、管理员登录、知识源与片段、同步监控、晋升、统一检索和可选片段图层 | 同步只维护采集记录。晋升生成草稿并保留来源快照，人工发布后成为正式知识 |
@@ -218,7 +236,9 @@ curl -fsS http://127.0.0.1:8080/api/mcp/ontology \
 }
 ```
 
-![工具测试](docs/screenshots/mcp-test.png)
+在「工具测试」表单中，领域、当前领域的对象和关系可按名称选择。切换到 JSON 模式后可核对实际传给 MCP 的编码。
+
+![使用中文名称选择领域和对象，按编码调用 MCP](docs/screenshots/mcp-test.png)
 
 ### 审核与反馈
 
@@ -248,7 +268,7 @@ curl -fsS http://127.0.0.1:8080/api/mcp/ontology \
 
 ![登录工作台](docs/screenshots/login.png)
 
-按[本地演示](#本地演示)启动服务，登录后载入并发布人员示例，保留领域标识 `hr`。在「知识源管理」新建以下三个来源，指定领域 `hr`。也可不指定领域，片段根据关联表及其 Schema 的标签匹配领域。一个片段可以属于多个领域。
+按[本地演示](#本地演示)启动服务，登录后载入并发布人员示例，保留领域编码 `hr`。在「知识源管理」新建以下三个来源，指定领域 `hr`。也可不指定领域，片段根据关联表及其 Schema 的标签匹配领域。一个片段可以属于多个领域。
 
 | 知识源名称 | 连接器 | 操作 | 初次采集 |
 | --- | --- | --- | --- |
@@ -332,7 +352,7 @@ PY
 
 ## 从数据表生成本体
 
-按[本地演示](#本地演示)启动数据库与服务。选择「新建领域」，输入一个未使用的标识，例如 `hr`，点击「开始建模」后进入「本体生成」。这条路径不需要载入人员示例。已有领域如有未保存的编辑，请先保存草稿。
+按[本地演示](#本地演示)启动数据库与服务。选择「新建领域」，填写名称「人事档案」和一个未使用的编码，例如 `workforce`，点击「开始建模」后进入「本体生成」。这条路径不需要载入人员示例。已有领域如有未保存的编辑，请先保存草稿。
 
 **1. 选择数据表**
 
@@ -346,18 +366,18 @@ PY
 
 | 来源 | 用途 | 对象或关系 | 键或端点 |
 | --- | --- | --- | --- |
-| hr.people | 独立对象 | Person · 人员 | person_id |
-| hr.contact | 合并来源 | Person · 人员 | user_id |
-| hr.departments | 独立对象 | Department · 部门 | code |
-| hr.projects | 独立对象 | Project · 项目 | code |
+| hr.people | 独立对象 | 人员 · Person | person_id |
+| hr.contact | 合并来源 | 人员 · Person | user_id |
+| hr.departments | 独立对象 | 部门 · Department | code |
+| hr.projects | 独立对象 | 项目 · Project | code |
 | hr.members | 中间表 | 人员参与项目 | person_id、project_id |
-| hr.employment | 关系对象 | Employment · 任职记录 | id 标识每次任职，person_id、dept_id 连接两端 |
+| hr.employment | 关系对象 | 任职记录 · Employment | id 标识每次任职，person_id、dept_id 连接两端 |
 
 ![确认表用途、对象名称和合并目标](docs/screenshots/generate-objects.png)
 
 **3. 选择属性**
 
-逐表确认 API 名和显示名称。例如将 `hr.people.full_name` 改为 `name` 和「姓名」。表和普通属性的注释可作为说明。对象键要求受支持的非空单列唯一键，部分唯一索引不能作为对象键。无法映射的字段会跳过。
+逐表确认属性名称和属性编码。例如将 `hr.people.full_name` 映射到「姓名」，属性编码填 `name`。表和普通属性的注释可作为说明。对象键要求受支持的非空单列唯一键，部分唯一索引不能作为对象键。无法映射的字段会跳过。
 
 ![确认数据库字段、类型和本体属性](docs/screenshots/generate-columns.png)
 
@@ -365,17 +385,17 @@ PY
 
 可匹配目标键的单列物理外键优先。没有约束时，按 `*_id`、表名单数与键类型推断，缩写如 `dept_id` 的置信度更低。同名目标有歧义时需手工指定。复合外键不会被自动拆成多个关系。
 
-演示表没有声明物理外键。核实候选后点击「采纳可用建议」，也可以逐项勾选。为了使用下文的查询示例，将三个外键关系和两条多对多关系的正反向 API 调整如下。
+演示表没有声明物理外键。核实候选后点击「采纳可用建议」，也可以逐项勾选。为了使用下文的查询示例，将三个外键关系和两条多对多关系的正反向编码 调整如下。
 
-| 映射 | 正向 | 反向 |
-| --- | --- | --- |
-| Employment.personId → Person | employee | jobs |
-| Employment.deptId → Department | employer | positions |
-| Person.deptId → Department | department | employees |
-| Person → Employment → Department | jobHistory | previousEmployees |
-| Person → hr.members → Project | projects | members |
+| 关系名称 | 映射 | 正向编码 | 反向编码 |
+| --- | --- | --- | --- |
+| 任职人员 | Employment.personId → Person | employee | jobs |
+| 任职部门 | Employment.deptId → Department | employer | positions |
+| 当前部门 | Person.deptId → Department | department | employees |
+| 任职经历 | Person → Employment → Department | jobHistory | previousEmployees |
+| 参与项目 | Person → hr.members → Project | projects | members |
 
-![核对推断依据、端点、正向与反向 API](docs/screenshots/generate-links.png)
+![核对推断依据、端点、正向与反向编码](docs/screenshots/generate-links.png)
 
 **5. 预览、保存和发布**
 
@@ -393,7 +413,7 @@ PY
 
 全域视图展示已发布的对象、关系、知识页面和物理映射。点击关系标签可查看详情并进入编辑，方向键平移，加减键缩放，按 `0` 复位。
 
-![人员领域全域视图和关系详情](docs/screenshots/overview.png)
+![人力资源领域全域视图和对象详情](docs/screenshots/overview.png)
 
 切换「对象视角」，选择「人员」，左侧显示人员的两个来源键和属性字段，右侧列出所有相邻关系。点击「项目」，就能从项目反向查看成员关系。右上角可下载已发布模型的 Turtle 文件。
 
@@ -421,7 +441,7 @@ PY
 
 在「关系类型」中选择「任职经历」。通过关系对象 `Employment` 的两条外键关系 `employee` 和 `employer` 连接人员和部门。
 
-![任职经历的正反向 API、对象端点和外键关系配置](docs/screenshots/link-mapping.png)
+![任职经历的正反向编码、对象端点和外键关系配置](docs/screenshots/link-mapping.png)
 
 ### 实例和关联查询
 
@@ -429,7 +449,7 @@ PY
 
 ![两张表按同一对象键合并后的四位人员](docs/screenshots/people.png)
 
-点击 P1 一行中的 `jobHistory`，查看同一人员在研发部的两次任职。每条记录保留独立的任职编号、职位和日期。
+点击 P1 一行中的「任职经历」（正向编码 `jobHistory`），查看同一人员在研发部的两次任职。每条记录保留独立的任职编号、职位和日期。
 
 ![P1 在同一部门的两段任职经历](docs/screenshots/job-history.png)
 
@@ -498,6 +518,7 @@ curl -fsS -b "$COOKIE" 'http://127.0.0.1:8080/api/domains/hr/objects/Department/
 - `mvn clean verify` 运行 Java 测试，覆盖映射校验、H2 迁移、版本并发、引用保护与事务回滚，并打包工作台。
 - `pnpm --dir fronted test` 在仓库根目录运行前端测试。
 - `python3 demo/workspace.py` 对运行中的服务验证逻辑模型、跨领域引用、知识页面与删除保护。无需业务库，成功后清理测试领域。
+- `python3 demo/names_browser.py` 在已发布「人力资源」（`hr`）示例的独立演示实例中执行。使用 Playwright 与 Chromium，检查中文名称、无效及重复编码、发布后改名、稳定 ID、属性筛选、双向关系查询和旧领域补名。会新增两个带随机后缀的测试领域。
 - `python3 demo/generation.py` 使用六张演示表，检查候选生成、预览隔离、冲突、手工命名保留、增量重跑和实际关系查询。成功后清理临时领域。
 - `python3 demo/knowledge.py` 验证知识源、解析、同步、删除保护、晋升、检索、来源快照和清理。使用独立的演示实例，需包含上述表和字段注释。
 - `python3 demo/browser.py` 在已发布 `hr` 领域且没有同名测试来源或页面的演示实例执行浏览器验收。需要 Python Playwright 与 Chromium。可指定 `OC_CHROMIUM` 可执行路径和已有的截图目录 `OC_SHOTS`。保留示例来源、片段及发布记录。
@@ -531,7 +552,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 | 多表对象 Person | `hr.people.person_id` 与 `hr.contact.user_id` 均映射为 `personId` | 按统一键做 FULL OUTER JOIN，保留任一来源出现的键，缺失属性返回 null |
 | 普通属性 | `name ← hr.people.full_name`、`email ← hr.contact.email` | 每个属性最多绑定一个物理来源，未绑定属性不参与 SQL 查询 |
 | LOGICAL | 员工 → 上级 | 仅用于建模和导出，不执行 SQL |
-| FOREIGN_KEY | Person.deptId → Department.code | 按属性与目标键相等连接。支持多对一和一对一，后者要求引用列非空且唯一。反向名 employees |
+| FOREIGN_KEY | Person.deptId → Department.code | 按属性与目标键相等连接。支持多对一和一对一，后者要求引用列非空且唯一。反向编码 employees |
 | JOIN_TABLE | `hr.members(person_id, project_id)` | 两列分别连接 Person 和 Project，同一对端点去重。反向名 members |
 | OBJECT_BACKED | Employment 通过 employee 和 employer 连接 Person 与 Department | 每次任职独立返回，结果的 `$edge` 含任职编号、岗位和日期。反向名 previousEmployees |
 
@@ -617,6 +638,6 @@ curl -fsS -b "$COOKIE" http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 | GET、PUT /tags | 读取或设置标签，写入示例 `{"asset":"hr.people","key":"hr","value":"人员"}` |
 | DELETE /tags?asset=hr&key=hr | 移除 Schema 上的标签 |
 | GET /domains/{domain}/objects/{type} | 查询实例，可传 property 和 value 进行文本等值过滤 |
-| GET /domains/{domain}/objects/{type}/links/{name}?id=P1 | 按正向或反向关系名查询相邻对象 |
+| GET /domains/{domain}/objects/{type}/links/{name}?id=P1 | 按正向或反向关系编码查询相邻对象 |
 
 实例和关系查询支持 `limit`（默认 50，最大 200）和 `offset`（默认 0）。

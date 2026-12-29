@@ -39,6 +39,7 @@ with sync_playwright() as pw:
     empty = "--empty" in sys.argv
     if empty:
         t.get_by_role("button", name="新建领域", exact=True).last.click()
+        t.locator("#newName").fill("人事管理")
         t.locator("#newId").fill("newdemo")
         click("开始建模")
         click("新增对象")

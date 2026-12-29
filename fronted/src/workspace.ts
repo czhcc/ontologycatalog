@@ -1,7 +1,7 @@
 import { ref, computed } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "./api";
-import { normalize } from "./model";
+import { normalize, displayDomain } from "./model";
 import type { Domain, Field, Target, Model, Snapshot } from "./model";
 export interface Profile {
   username: string;
@@ -23,6 +23,13 @@ export const tables = computed(() =>
   Array.from(new Set(fields.value.map((f) => f.table))),
 );
 export const model = ref<Model>({ domain: "", objects: [], links: [] });
+export const currentDomainName = computed(() => displayDomain(model.value));
+const domainNames = computed(
+  () => new Map(domains.value.map((d) => [d.domain, displayDomain(d)])),
+);
+export function domainName(code: string) {
+  return domainNames.value.get(code) || code;
+}
 export const tab = ref(0),
   selection = ref(""),
   revision = ref(0),
@@ -59,13 +66,19 @@ export async function discard() {
     (await confirmAction("放弃编辑区尚未保存的更改？", "放弃更改"))
   );
 }
+export function withDomainNames(list: Target[]) {
+  return list.map((target) => ({
+    ...target,
+    domainName: domainName(target.domain),
+  }));
+}
 export async function refresh() {
   const [d, t] = await Promise.all([
     request<Domain[]>("/api/domains"),
     request<Target[]>("/api/targets"),
   ]);
   domains.value = d;
-  targets.value = t;
+  targets.value = withDomainNames(t);
 }
 export async function discover() {
   try {
@@ -99,11 +112,22 @@ export async function load(domain: string) {
     busy.value = false;
   }
 }
+function checkDomainName(m: Model) {
+  // Pre-existing domains without a display name can still be edited.
+  if (
+    !m.subtitle?.trim() &&
+    (!revision.value ||
+      domains.value.some((d) => d.domain === m.domain && d.subtitle?.trim()))
+  )
+    throw Error("请在领域设置中填写领域名称");
+}
 export async function validate(m: Model) {
+  checkDomainName(m);
   await request("/api/validate", "POST", m);
 }
 export async function save(publish: boolean) {
   if (busy.value) return;
+  checkDomainName(model.value);
   busy.value = true;
   try {
     const s = await request<Snapshot>(

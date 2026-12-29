@@ -51,6 +51,7 @@ import {
 import { request } from "./api";
 import {
   base,
+  currentDomainName,
   busy,
   dirty,
   discover,
@@ -68,7 +69,14 @@ import {
   tables,
   validate,
 } from "./workspace";
-import { normalize, type Snapshot, type Version, type Model } from "./model";
+import {
+  domainError,
+  displayDomain,
+  normalize,
+  type Snapshot,
+  type Version,
+  type Model,
+} from "./model";
 import example from "./example.json";
 import ModelEditor from "./ModelEditor.vue";
 import DataSources from "./DataSources.vue";
@@ -151,9 +159,19 @@ const nav = [
 const modal = ref(""),
   sample = ref(false),
   domain = ref(""),
+  newName = ref(""),
+  newDescription = ref(""),
   raw = ref(""),
   versions = ref<Version[]>([]),
   starting = ref(true);
+// Include the current unsaved domain so the selector never falls back to its code.
+const choices = computed(() => {
+  const list = domains.value;
+  if (!model.value.domain) return list;
+  if (list.some((d) => d.domain === model.value.domain))
+    return list.map((d) => (d.domain === model.value.domain ? model.value : d));
+  return [...list, model.value];
+});
 const counts = computed(() => [
   model.value.objects.length,
   model.value.links.length,
@@ -161,15 +179,14 @@ const counts = computed(() => [
 async function start(demo = false) {
   if (!(await discard())) return;
   sample.value = demo;
-  domain.value = demo ? "hr" : "";
+  domain.value = demo ? example.domain : "";
+  newName.value = demo ? example.subtitle : "";
+  newDescription.value = demo ? example.description : "";
   modal.value = "new";
 }
 function create() {
-  if (
-    !/^[a-z][a-z0-9_-]{0,62}$/.test(domain.value) ||
-    domains.value.some((d) => d.domain === domain.value)
-  )
-    return ElMessage.warning("标识不合法或领域已存在");
+  const error = domainError(newName.value, domain.value, domains.value);
+  if (error) return ElMessage.warning(error);
   const m: Model = sample.value
     ? normalize(
         structuredClone(example) as Model,
@@ -177,12 +194,15 @@ function create() {
       )
     : { domain: "", objects: [], links: [] };
   m.domain = domain.value;
+  m.subtitle = newName.value.trim();
+  m.description = newDescription.value.trim();
   replace(m, 0);
   modal.value = "";
 }
 async function apply() {
   const m: Model = JSON.parse(raw.value);
-  if (m.domain !== model.value.domain) throw Error("领域标识不一致");
+  if (m.domain !== model.value.domain) throw Error("领域编码不一致");
+  m.subtitle ??= model.value.subtitle;
   await validate(m);
   replace(m);
   modal.value = "";
@@ -264,11 +284,15 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             @change="load"
           >
             <ElOption
-              v-for="d in domains"
+              v-for="d in choices"
               :key="d.domain"
               :value="d.domain"
-              :label="d.subtitle || d.domain"
-            /> </ElSelect
+              :label="displayDomain(d)"
+              ><span>{{ displayDomain(d) }}</span>
+              <small v-if="displayDomain(d) !== d.domain">
+                · {{ d.domain }}</small
+              >
+            </ElOption> </ElSelect
           ><ElButton
             :icon="Plus"
             v-if="isAdmin"
@@ -299,8 +323,9 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           >
         </nav>
         <div class="account">
-          <b>{{ username.slice(0, 1).toUpperCase() }}</b
-          ><span>{{ username }}</span
+          <b>{{ username.slice(0, 1).toUpperCase() }}</b><span>{{
+            username
+          }}</span
           ><ElButton
             link
             title="退出登录"
@@ -326,7 +351,9 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             @click="menu = true"
           /><span>工作台</span><ElIcon><ArrowRight /></ElIcon
           ><strong
-            :title="model.iconName"
+            :title="
+              currentDomainName && currentDomainName + ' · ' + model.domain
+            "
             :style="{ color: model.iconColor }"
             >{{
               tab === 23 || tab === 3
@@ -337,7 +364,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
                     ? "智能体服务"
                     : globalTab(tab)
                       ? "全局知识"
-                      : model.domain || "本体建模"
+                      : currentDomainName || "本体建模"
             }}</strong
           >
           <template v-if="model.domain && !globalTab(tab)">
@@ -428,16 +455,46 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             : '版本记录'
       "
     >
-      <template v-if="modal === 'new'"
-        ><p>标识以小写字母开头，可含数字、短横线和下划线，创建后不可修改。</p>
-        <ElInput
-          id="newId"
-          v-model.trim="domain"
-          placeholder="例如 hr"
-          @keyup.enter="create"
-      /></template>
+      <div v-if="modal === 'new'" class="stack">
+        <label
+          >领域名称
+          <ElInput
+            id="newName"
+            v-model.trim="newName"
+            placeholder="例如 人力资源"
+            maxlength="280"
+            aria-required="true"
+            @keyup.enter="create"
+          />
+        </label>
+        <label
+          >领域编码
+          <ElInput
+            id="newId"
+            v-model.trim="domain"
+            placeholder="例如 hr"
+            maxlength="63"
+            aria-required="true"
+            @keyup.enter="create"
+          />
+          <small
+            >以小写英文字母开头，可包含小写字母、数字、短横线和下划线。创建后不可修改。</small
+          >
+        </label>
+        <label
+          >领域描述（选填）
+          <ElInput
+            id="newDescription"
+            v-model="newDescription"
+            type="textarea"
+            :rows="3"
+            maxlength="4096"
+            placeholder="例如 管理人员、部门与任职关系"
+          />
+        </label>
+      </div>
       <template v-if="modal === 'json'"
-        ><p>可复制配置或粘贴新模型，领域标识须与当前领域一致。</p>
+        ><p>可复制配置或粘贴新模型，领域编码须与当前领域一致。</p>
         <ElInput
           class="code"
           v-model="raw"

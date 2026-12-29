@@ -79,7 +79,7 @@ class MappingValidator {
       api(l.name());
       api(l.inverse());
       label(l.label());
-      require(directions.add(l.name()) && directions.add(l.inverse()), "关系 API 名重复");
+      require(directions.add(l.name()) && directions.add(l.inverse()), "关系正向或反向编码重复");
       model.endpoint(l.from());
       model.endpoint(l.to());
       require(linkLabels.add(List.of(l.from(), l.to(), l.label())), "相同起止对象之间的关系名称重复");
@@ -153,7 +153,7 @@ class MappingValidator {
   }
 
   static void domain(String name) {
-    require(name != null && name.matches("[a-z][a-z0-9_-]{0,62}"), "领域标识须为小写英文开头，限 63 位");
+    require(name != null && name.matches("[a-z][a-z0-9_-]{0,62}"), "领域编码须以小写英文字母开头，限 63 位");
   }
 
   static void api(String name) {
@@ -161,7 +161,7 @@ class MappingValidator {
         name != null
             && name.matches("[A-Za-z][A-Za-z0-9_]{0,62}")
             && !Set.of("constructor", "prototype").contains(name),
-        "无效 API 名 " + name);
+        "无效的对象、属性或关系编码 " + name);
   }
 
   static boolean blank(String value) {

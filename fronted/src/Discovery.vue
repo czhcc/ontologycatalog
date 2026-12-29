@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { caption } from "./model";
 import { ref, computed, onMounted } from "vue";
 import {
   ElTag,
@@ -33,6 +34,7 @@ import { request } from "./api";
 import {
   tab,
   domains,
+  domainName,
   selection,
   tables,
   model,
@@ -212,7 +214,7 @@ onMounted(async () => {
             v-for="d in domains"
             :key="d.domain"
             :value="d.domain"
-            :label="d.subtitle || d.domain"
+            :label="caption(d.subtitle, d.domain)"
         /></ElSelect>
         <ElSelect
           v-if="!snippets"
@@ -281,7 +283,10 @@ onMounted(async () => {
           <span
             ><strong>{{ h.title }}</strong
             ><small>{{
-              h.source || h.domains.join("、") || h.tables[0] || "全局"
+              h.source ||
+              h.domains.map(domainName).join("、") ||
+              h.tables[0] ||
+              "全局"
             }}</small></span
           >
           <ElTag size="small" :type="h.source ? 'warning' : 'success'">{{
@@ -307,8 +312,7 @@ onMounted(async () => {
               : hit.type === "TABLE" || hit.type === "COLUMN"
                 ? "业务资产"
                 : "正式知识"
-          }}</ElTag
-          ><small>{{ types[hit.type] }}</small>
+          }}</ElTag><small>{{ types[hit.type] }}</small>
           <ElButton
             v-if="hit.source && isAdmin"
             type="primary"
@@ -339,7 +343,7 @@ onMounted(async () => {
         <div v-if="hit.body" class="body">{{ hit.body }}</div>
         <dl>
           <dt>所属领域</dt>
-          <dd>{{ hit.domains.join("、") || "未归属" }}</dd>
+          <dd>{{ hit.domains.map(domainName).join("、") || "未归属" }}</dd>
           <template v-if="hit.source"
             ><dt>知识来源</dt>
             <dd>{{ hit.source }}</dd>
@@ -389,7 +393,7 @@ onMounted(async () => {
               v-for="d in domains"
               :key="d.domain"
               :value="d.domain"
-              :label="d.subtitle || d.domain" /></ElSelect
+              :label="caption(d.subtitle, d.domain)" /></ElSelect
         ></label>
         <label
           >晋升方式<ElSelect

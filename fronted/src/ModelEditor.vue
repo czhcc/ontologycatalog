@@ -21,6 +21,8 @@ import {
 } from "./workspace";
 import {
   methods,
+  entryOption,
+  caption,
   rename,
   columnType,
   setMethod,
@@ -129,7 +131,7 @@ function infer(p: Property) {
     );
 }
 const types = computed(() =>
-  model.value.objects.map((o) => o.name).filter(Boolean),
+  model.value.objects.filter((o) => o.name).map(entryOption),
 );
 const ends = computed(() =>
   link.value?.method === "LOGICAL"
@@ -139,7 +141,7 @@ const ends = computed(() =>
           .filter((t) => t.type === "CLASS" && t.domain !== model.value.domain)
           .map((t) => ({
             value: "@" + t.id,
-            label: t.domain + " / " + t.name,
+            label: (t.domainName || t.domain) + " / " + t.name,
           })),
       ]
     : types.value,
@@ -148,7 +150,8 @@ const foreign = computed(
   () =>
     model.value.objects
       .find((o) => o.name === link.value?.from)
-      ?.properties.map((p) => p.name) || [],
+      ?.properties.filter((p) => p.name)
+      .map(entryOption) || [],
 );
 function endpoints(to: string) {
   return model.value.links
@@ -158,7 +161,7 @@ function endpoints(to: string) {
         l.from === link.value?.backing &&
         l.to === to,
     )
-    .map((l) => l.name);
+    .map(entryOption);
 }
 </script>
 <template>
@@ -202,30 +205,46 @@ function endpoints(to: string) {
           >
         </div>
         <div class="grid">
-          <label>显示名称<ElInput v-model="current.label" /></label>
           <label
-            >{{ tab ? "正向 API" : "API 名"
+            >{{ tab ? "关系名称" : "对象名称"
+            }}<ElInput
+              v-model.trim="current.label"
+              maxlength="200"
+              :placeholder="tab ? '例如 当前部门' : '例如 人员'"
+          /></label>
+          <label
+            >{{ tab ? "正向编码" : "对象编码"
             }}<ElInput
               :model-value="current.name"
+              maxlength="63"
+              :placeholder="tab ? '例如 department' : '例如 Person'"
               @update:model-value="rename(model, current, $event)"
           /></label>
           <template v-if="object"
             ><label
-              >主键属性<ElInput
+              >主键属性编码<ElInput
                 :model-value="object.key"
                 @update:model-value="keyName"
             /></label>
             <label
               >标题属性<Picker
                 v-model="object.title"
-                :options="
-                  [object.key, ...object.properties.map((p) => p.name)].filter(
-                    Boolean,
-                  )
-                " /></label
+                :options="[
+                  { value: object.key, label: caption('主键', object.key) },
+                  ...object.properties.filter((p) => p.name).map(entryOption),
+                ]" /></label
           ></template>
-          <label v-if="link">反向 API<ElInput v-model="link.inverse" /></label>
+          <label v-if="link"
+            >反向编码<ElInput
+              v-model.trim="link.inverse"
+              maxlength="63"
+              placeholder="例如 employees"
+          /></label>
         </div>
+        <small
+          >名称支持中文。编码用于 API
+          和映射，须以英文字母开头，限英文、数字和下划线，最长 63 位。</small
+        >
         <div class="grid" v-if="link">
           <label
             >源对象<Picker
@@ -331,8 +350,8 @@ function endpoints(to: string) {
             <table class="props">
               <thead>
                 <tr>
-                  <th>显示名称</th>
-                  <th>API 名</th>
+                  <th>属性名称</th>
+                  <th>属性编码</th>
                   <th width="25%">来源表</th>
                   <th width="24%">列名</th>
                   <th width="16%">属性类型</th>
@@ -341,9 +360,17 @@ function endpoints(to: string) {
               </thead>
               <tbody>
                 <tr v-for="(p, i) in object.properties" :key="p.id">
-                  <td><ElInput v-model="p.label" /></td>
                   <td>
                     <ElInput
+                      v-model.trim="p.label"
+                      maxlength="200"
+                      aria-label="属性名称"
+                    />
+                  </td>
+                  <td>
+                    <ElInput
+                      aria-label="属性编码"
+                      maxlength="63"
                       :model-value="p.name"
                       @update:model-value="rename(model, p, $event)"
                     />

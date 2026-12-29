@@ -18,6 +18,8 @@ import {
   model,
   tab,
   domains,
+  domainName,
+  currentDomainName,
   selection,
   navigate,
   discover,
@@ -95,7 +97,7 @@ async function remove() {
   if (
     !(await confirmAction(
       "删除 " +
-        model.value.domain +
+        currentDomainName.value +
         " 的模型和所有历史？独立知识页和外部引用会阻止删除。",
     ))
   )
@@ -147,7 +149,9 @@ onMounted(async () => {
             >
             <small>{{ asset.fields.length }} 个字段</small
             ><small class="push">所属领域</small
-            ><ElTag v-for="d in asset.domains" :key="d">{{ d }}</ElTag
+            ><ElTag v-for="d in asset.domains" :key="d">{{
+              domainName(d)
+            }}</ElTag
             ><small v-if="!asset.domains.length">未归属</small>
           </div>
           <ElTable :data="asset.fields"
@@ -202,7 +206,7 @@ onMounted(async () => {
     <article>
       <div class="row">
         <h2>基本信息</h2>
-        <ElTag>{{ model.domain }}</ElTag
+        <ElTag>领域编码 · {{ model.domain }}</ElTag
         ><ElButton
           class="push"
           text
@@ -215,7 +219,11 @@ onMounted(async () => {
       <p>更改会直接进入编辑区，发布后按标签键匹配业务表和 Schema。</p>
       <div class="grid">
         <label
-          >副标题<ElInput id="subtitle" v-model.trim="model.subtitle" /></label
+          >领域名称<ElInput
+            id="subtitle"
+            v-model.trim="model.subtitle"
+            maxlength="280"
+            :placeholder="model.domain" /></label
         ><label
           >标签键<ElInput
             v-model.trim="model.tagKey"
@@ -236,15 +244,21 @@ onMounted(async () => {
         ></label>
       </div>
       <label
-        >领域描述<ElInput type="textarea" :rows="3" v-model="model.description"
+        >领域描述<ElInput
+          type="textarea"
+          :rows="3"
+          maxlength="4096"
+          v-model="model.description"
       /></label>
     </article>
     <article>
       <h2>全部领域</h2>
       <ElTable :data="domains"
-        ><ElTableColumn label="标识" prop="domain" /><ElTableColumn
-          label="副标题"
-          prop="subtitle" /><ElTableColumn
+        ><ElTableColumn label="领域名称"
+          ><template #default="{ row }">{{
+            domainName(row.domain)
+          }}</template></ElTableColumn
+        ><ElTableColumn label="领域编码" prop="domain" /><ElTableColumn
           label="标签键"
           prop="tag_key" /><ElTableColumn label="状态"
           ><template #default="{ row }"

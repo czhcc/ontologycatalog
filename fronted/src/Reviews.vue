@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { caption } from "./model";
 import { computed, onMounted, ref } from "vue";
 import {
   ElInput,
@@ -12,7 +13,13 @@ import {
 } from "element-plus";
 import { Plus } from "@element-plus/icons-vue";
 import { request } from "./api";
-import { domains, currentUser, isAdmin, confirmAction } from "./workspace";
+import {
+  domains,
+  domainName,
+  currentUser,
+  isAdmin,
+  confirmAction,
+} from "./workspace";
 import type { Edition, Article } from "./model";
 import { stamp } from "./knowledge";
 interface Item {
@@ -51,7 +58,13 @@ const shown = computed(() =>
   rows.value.filter(
     (r) =>
       (!filter.value || r.state === filter.value) &&
-      [r.owner, r.domain, r.edition.page.title, r.edition.page.notes.body]
+      [
+        r.owner,
+        r.domain,
+        domainName(r.domain),
+        r.edition.page.title,
+        r.edition.page.notes.body,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(q.value.trim().toLowerCase()),
@@ -150,7 +163,10 @@ onMounted(refresh);
           "
         >
           <b>{{ r.edition.page.title }}</b>
-          <small>{{ states[r.state] }} · {{ r.owner }} · {{ r.domain }}</small>
+          <small
+            >{{ states[r.state] }} · {{ r.owner }} ·
+            {{ domainName(r.domain) }}</small
+          >
         </button>
       </section>
       <section v-if="row" class="card6 form6">
@@ -208,8 +224,8 @@ onMounted(refresh);
         <h3>审核记录</h3>
         <div v-for="e in row.events" :key="e.created_at" class="line6">
           <div class="row">
-            <b>{{ states[e.state] }}</b
-            ><span>v{{ e.revision }} · {{ e.actor }}</span
+            <b>{{ states[e.state] }}</b><span
+              >v{{ e.revision }} · {{ e.actor }}</span
             ><small class="push">{{ stamp(e.created_at) }}</small>
           </div>
           {{ e.comment_text }}
@@ -224,7 +240,8 @@ onMounted(refresh);
             ><ElOption
               v-for="d in allowed"
               :key="d.domain"
-              :value="d.domain" /></ElSelect
+              :value="d.domain"
+              :label="caption(d.subtitle, d.domain)" /></ElSelect
         ></label>
         <label>标题<ElInput v-model="title" placeholder="填写知识标题" /></label
         ><label

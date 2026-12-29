@@ -71,11 +71,13 @@ bad = deepcopy(plans)
 by(bad, "table", "hr.projects")["name"] = "Person"
 generate("preview", 0, {"plans": bad}, 400)
 call(base, status=404)
-data = {"plans": plans}
+data = {"plans": plans, "subtitle": "人员管理", "description": "人员与任职记录"}
 preview = generate("preview", 0, data)
+assert preview["preview"]["model"]["subtitle"] == data["subtitle"]
 data["token"] = preview["token"]
 assert len(preview["preview"]["model"]["objects"]) == 4
 assert len(preview["preview"]["model"]["links"]) == 5
+generate("draft", 0, dict(data, subtitle="未确认的名称"), 400)
 tampered = deepcopy(data)
 by(tampered["plans"], "table", "hr.people")["label"] = "unconfirmed"
 generate("draft", 0, tampered, 400)
@@ -85,6 +87,7 @@ assert draft["revision"] == 1 and not draft["published"]
 generate("draft", 0, data, 409)
 call(base + "?live=true", status=404)
 m = draft["model"]
+assert m["subtitle"] == data["subtitle"] and m["description"] == data["description"]
 person = by(m["objects"], "name", "Person")
 assert len(person["sources"]) == 2
 person["label"] = "人工定义的人员"

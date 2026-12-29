@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayDomain } from "./model";
 import { ref, onMounted } from "vue";
 import {
   ElButton,
@@ -33,7 +34,7 @@ onMounted(reload);
 <template>
   <div class="gov">
     <section class="card6">
-      <h3>{{ model.subtitle || model.domain }} · 领域成员</h3>
+      <h3>{{ displayDomain(model) }} · 领域成员</h3>
       <p>只调整当前领域的知识权限。业务表与 MCP 工具由系统管理员另行授权。</p>
       <ElTable :data="items">
         <ElTableColumn prop="username" label="账号" />

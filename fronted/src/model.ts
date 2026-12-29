@@ -84,7 +84,30 @@ export interface Field extends Source {
   type: string;
   comment?: string;
 }
+// Keep wire keys stable. Only captions and selector labels use these helpers.
+export function displayDomain(d: Pick<Model, "domain" | "subtitle">) {
+  return d.subtitle?.trim() || d.domain;
+}
+export function caption(label: string | undefined, code: string) {
+  const name = label?.trim();
+  return name && name !== code ? name + " · " + code : code;
+}
+export function entryOption(item: Pick<Entry, "name" | "label">) {
+  return { value: item.name, label: caption(item.label, item.name) };
+}
+export function directionName(link: Link, reverse = false) {
+  return reverse ? link.label + "（反向）" : link.label;
+}
+export function domainError(name: string, code: string, existing: Domain[]) {
+  if (!name.trim()) return "请填写领域名称";
+  if (name.trim().length > 280) return "领域名称不能超过 280 个字符";
+  if (!/^[a-z][a-z0-9_-]{0,62}$/.test(code))
+    return "领域编码须以小写英文字母开头，只能包含小写字母、数字、短横线和下划线，最长 63 位";
+  if (existing.some((d) => d.domain === code)) return "领域编码已存在";
+  return "";
+}
 export interface Target {
+  domainName?: string;
   id: string;
   domain: string;
   name: string;
@@ -130,7 +153,7 @@ export const categories: Record<string, string> = {
 export function targetLabel(t: Target, list: Target[]) {
   const parent = list.find((p) => p.id === t.parent);
   return [
-    t.domain,
+    t.domainName || t.domain,
     kinds[t.type],
     (parent ? parent.name + " · " : "") + t.name,
   ].join(" / ");

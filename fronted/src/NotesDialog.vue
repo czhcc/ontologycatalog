@@ -56,6 +56,7 @@ const pool = computed(() => {
         id: item.id,
         name: item.label || item.name,
         domain: model.value.domain,
+        domainName: model.value.subtitle,
         type,
         parent,
       });
@@ -139,8 +140,7 @@ onMounted(refresh);
     /></label>
     <h3>语义与资产关联</h3>
     <div class="row ref-line" v-for="(r, i) in refs" :key="i">
-      <ElTag>{{ categories[r.category] }}</ElTag
-      >{{ referenceLabel(r, pool)
+      <ElTag>{{ categories[r.category] }}</ElTag>{{ referenceLabel(r, pool)
       }}<ElButton link type="danger" @click="refs.splice(i, 1)">解除</ElButton>
     </div>
     <div class="ref-picker">

@@ -28,7 +28,9 @@ import {
   currentUser,
   model,
   confirmAction,
+  domains,
 } from "./workspace";
+import { caption, entryOption, directionName } from "./model";
 const available = ref<Tool[]>([]),
   as = ref(""),
   accounts = ref<User[]>([]),
@@ -42,6 +44,27 @@ const available = ref<Tool[]>([]),
   elapsed = ref(0),
   fail = ref(false);
 const url = location.origin + endpoint;
+// Display localized names in the form. Custom codes and raw JSON stay available for API testing.
+const choices = computed(() => {
+  const local = data.value.domain === model.value.domain;
+  const options: Record<string, { label: string; value: string }[]> = {
+    domain: domains.value.map((d) => ({
+      value: d.domain,
+      label: caption(d.subtitle, d.domain),
+    })),
+    object_type: local ? model.value.objects.map(entryOption) : [],
+    relationship: local
+      ? model.value.links.flatMap((l) => [
+          entryOption(l),
+          {
+            value: l.inverse,
+            label: caption(directionName(l, true), l.inverse),
+          },
+        ])
+      : [],
+  };
+  return options;
+});
 const current = computed(() =>
   available.value.find((t) => t.name === name.value),
 );
@@ -150,8 +173,7 @@ onMounted(async () => {
                 )
                   ? "写入"
                   : "只读"
-              }}</ElTag
-            ><b>{{ labels[t.name] }}</b>
+              }}</ElTag><b>{{ labels[t.name] }}</b>
           </div>
           <code>{{ t.name }}</code>
           <div class="row">
@@ -225,6 +247,22 @@ onMounted(async () => {
               <ElSelect v-if="p.enum" v-model="data[k]"
                 ><ElOption v-for="v in p.enum" :value="v" :key="v"
               /></ElSelect>
+              <ElSelect
+                v-else-if="choices[k]?.length"
+                v-model="data[k]"
+                filterable
+                allow-create
+                clearable
+                default-first-option
+                :aria-label="k"
+              >
+                <ElOption
+                  v-for="option in choices[k]"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </ElSelect>
               <ElInput
                 v-else
                 v-model="data[k]"

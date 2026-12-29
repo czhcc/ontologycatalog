@@ -11,7 +11,13 @@ import {
 } from "element-plus";
 import { Search, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
 import { base } from "./workspace";
-import type { Snapshot, ObjectType } from "./model";
+import {
+  entryOption,
+  directionName,
+  caption,
+  type Snapshot,
+  type ObjectType,
+} from "./model";
 import { request } from "./api";
 import Picker from "./Picker.vue";
 interface Result {
@@ -43,23 +49,33 @@ const directions = computed(() =>
   snapshot.value?.model.links
     .filter((l) => l.method !== "LOGICAL")
     .flatMap((l) => [
-      ...(l.from === target.value?.name ? [l.name] : []),
-      ...(l.to === target.value?.name ? [l.inverse] : []),
+      ...(l.from === target.value?.name
+        ? [{ value: l.name, label: directionName(l) }]
+        : []),
+      ...(l.to === target.value?.name
+        ? [{ value: l.inverse, label: directionName(l, true) }]
+        : []),
     ]),
 );
 const keys = computed(() =>
   target.value
     ? [
-        target.value.key,
-        ...target.value.properties.filter((p) => p.table).map((p) => p.name),
+        {
+          value: target.value.key,
+          label: caption(target.value.label + "编号", target.value.key),
+        },
+        ...target.value.properties.filter((p) => p.table).map(entryOption),
       ]
     : [],
 );
-const edges = computed(() => {
-  const l = snapshot.value?.model.links.find(
+const activeLink = computed(() =>
+  snapshot.value?.model.links.find(
     (l) =>
       l.name === query.value?.direction || l.inverse === query.value?.direction,
-  );
+  ),
+);
+const edges = computed(() => {
+  const l = activeLink.value;
   const e =
     l?.method === "OBJECT_BACKED" &&
     objects.value.find((o) => o.name === l.backing);
@@ -131,7 +147,13 @@ onMounted(async () => {
       <div v-if="query.direction" class="row trail">
         <ElButton link :icon="ArrowLeft" @click="pick(query.source)"
           >{{ query.source.label }} / {{ query.id }}</ElButton
-        >→ <ElTag>{{ query.direction }}</ElTag> → {{ target.label }}
+        >→
+        <ElTag>{{
+          activeLink
+            ? directionName(activeLink, activeLink.inverse === query.direction)
+            : query.direction
+        }}</ElTag>
+        → {{ target.label }}
       </div>
       <div v-else class="row filters">
         <Picker
@@ -147,10 +169,10 @@ onMounted(async () => {
       </div>
       <ElTable :data="result.rows" class="results">
         <ElTableColumn
-          v-for="k in keys"
+          v-for="{ value: k, label } in keys"
           :key="k"
-          :label="k"
-          :min-width="k.length * 8 + 48"
+          :label="label"
+          :min-width="Math.min(280, label.length * 10 + 48)"
           ><template #default="{ row }"
             ><small v-if="row[k] == null">空</small
             ><span v-else>{{ row[k] }}</span></template
@@ -173,11 +195,12 @@ onMounted(async () => {
             ><div class="link-actions">
               <ElButton
                 v-for="d in directions"
-                :key="d"
+                :key="d.value"
+                :title="d.value"
                 link
                 type="primary"
-                @click="follow(d, row)"
-                >{{ d }}</ElButton
+                @click="follow(d.value, row)"
+                >{{ d.label }}</ElButton
               >
             </div></template
           ></ElTableColumn
