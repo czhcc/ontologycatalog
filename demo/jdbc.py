@@ -5,8 +5,8 @@ import multisource as m
 m.admin = m.session(os.getenv("OC_ADMIN_USER", "admin"), os.getenv("OC_ADMIN_PASSWORD", "123456"))
 call, api = m.call, m.api
 types = {t["databaseType"]: t for t in call(api + "/types")}
-assert {"POSTGRESQL", "H2", "MYSQL", "MARIADB", "SQLSERVER", "ORACLE"} <= types.keys()
-assert types["H2"]["installed"] and types["POSTGRESQL"]["installed"]
+for code in ("POSTGRESQL", "H2", "MYSQL", "MARIADB", "SQLSERVER", "ORACLE"):
+    assert types[code]["installed"], code
 x = dict(code="sales", name="销售订单", databaseType="H2", driverClassName="org.h2.Driver",
          jdbcUrl="jdbc:h2:tcp://127.0.0.1:19092/business", username="REPORTER", password="demo-read",
          schemas=["SALES"], poolSize=3, enabled=True, revision=0)
@@ -21,8 +21,9 @@ for t in types.values():
         call(api, missing, status=400)
         call(api, dict(missing, enabled=False))
         call(api+"/missing?expected=1", method="DELETE")
+        m.check("unavailable custom driver")
         break
-m.check("driver registry, missing driver, URL and driver validation")
+m.check("six bundled drivers, URL and driver validation")
 assert call(api+"/test", x)["tables"] == 2
 call(api, x)
 saved = next(s for s in call(api) if s["config"]["code"] == "sales")

@@ -1,8 +1,33 @@
 # JDBC 业务连接验收
 
-2026-12-28，升级基线为 [53534d5](https://github.com/czhcc/ontologycatalog/commit/53534d5ce46b9018b86b53f033d4fe31f903f1c1)。V16 使用数据库类型、驱动类和完整 JDBC URL 保存业务连接。配置库与业务库相互独立。
+## 内置驱动回归（2026-12-29）
 
-## 实测范围
+在 [b8ecc3a](https://github.com/czhcc/ontologycatalog/commit/b8ecc3a650025f72cbd36c3cfd9cd8a0de83f050) 基础上补齐四个 Maven 运行时依赖。本次未更改配置库结构。六个驱动由 Spring Boot 4.0.6 管理版本。
+
+在工程根目录使用 JDK 21 执行以下命令。单元测试通过 `DriverManager` 检查每个内置 URL 是否选中登记的驱动类，并单独验证缺失自定义驱动时不能连接。最后一条命令应列出六个驱动 JAR。
+
+```sh
+pnpm --dir fronted test
+mvn clean verify
+jar tf backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar | grep -E '^BOOT-INF/lib/(postgresql|h2|mysql-connector-j|mariadb-java-client|mssql-jdbc|ojdbc17)-'
+```
+
+本次 Maven 构建成功，30 项 Java 测试和 19 项前端测试全部通过。解包检查确认每个驱动 JAR 均包含登记的驱动类和 `META-INF/services/java.sql.Driver`。使用 `java -jar` 运行成品，无需外部驱动目录。Chromium 逐项检查了下拉框中的「已安装」状态、驱动类、URL 模板和「测试连接」按钮。
+
+| 业务库 | 本次打包的驱动版本 | 验证范围 |
+| --- | --- | --- |
+| MySQL 8.4.13 | 9.7.0 | 独立实例，测试连接、保存、发现表和主键、发布模型、查询及按属性过滤均通过 |
+| MariaDB 11.8.9 | 3.5.8 | 独立实例，执行与 MySQL 相同的检查，均通过 |
+| SQL Server | 13.2.1.jre11 | 本地 TCP 测试端口收到驱动发出的预登录请求，未连接真实数据库 |
+| Oracle | 23.9.0.25.07 | 本地 TCP 测试端口收到驱动发出的连接请求，未连接真实数据库 |
+| PostgreSQL 17.12 | 42.7.10 | 多数据源 HTTP 回归及浏览器操作通过 |
+| H2 TCP | 2.4.240 | 独立业务服务，表权限、模型发布、过滤、分页及双向关系查询通过 |
+
+在 H2 和 PostgreSQL 配置库上分别运行了新增四种驱动的检查及 H2 TCP 回归。PostgreSQL 配置库首次启动后立即并发登录时有一次失败，重试通过。重启服务后，四个真实业务连接均恢复在线，MySQL、MariaDB 的对象查询和 H2 关系查询复测通过。SQL Server 和 Oracle 的认证、元数据读取和查询仍需在真实实例验证。
+
+## V16 初次迁移验证（2026-12-28）
+
+升级基线为 [53534d5](https://github.com/czhcc/ontologycatalog/commit/53534d5ce46b9018b86b53f033d4fe31f903f1c1)。V16 使用数据库类型、驱动类和完整 JDBC URL 保存业务连接。配置库与业务库相互独立。
 
 | 检查项 | 结果 |
 | --- | --- |
@@ -14,7 +39,7 @@
 | 本体与知识 | H2 订单模型通过生成预览、发布、等值过滤、翻页、关系正反向查询和注释预览。PostgreSQL 多源查询和权限回归通过。 |
 | 工程验证 | Maven clean verify 的 29 项 Java 测试及 pnpm test 的 19 项前端测试通过。通过 TypeScript 检查、生产构建、两种配置库的 HTTP 回归和浏览器操作。 |
 
-MySQL、MariaDB、SQL Server 和 Oracle 本次验证了内置模板及未安装驱动时的行为，未连接这些数据库进行实测。通用 JDBC 驱动的元数据精度、类型和方言仍需结合实际版本验证。Flyway 对 H2 2.4.240 给出了高于已验证版本的提示，Vite 提示生产分块较大，均未阻止构建和迁移。
+初次迁移时仅检查了 MySQL、MariaDB、SQL Server 和 Oracle 的模板与缺失驱动提示。通用 JDBC 驱动的元数据精度、类型和方言仍需结合实际版本验证。Flyway 对 H2 2.4.240 给出了高于已验证版本的提示，Vite 提示生产分块较大，均未阻止构建和迁移。
 
 ## 复测 H2 业务连接
 

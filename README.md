@@ -46,24 +46,24 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 ### 数据库类型与 JDBC 驱动
 
-「新增数据源」提供**数据库类型**下拉框。选择类型后工作台自动填入驱动类和 JDBC URL 模板，并清空上一种连接的密码和访问范围。类型及驱动信息来自服务端，前端不加载驱动。未安装驱动时可先保存停用的配置，补充驱动后再测试并启用。
+「新增数据源」提供**数据库类型**下拉框。选择类型后工作台自动填入驱动类和 JDBC URL 模板，并清空上一种连接的密码和访问范围。六种内置驱动均在 [backend/pom.xml](backend/pom.xml) 中声明为 Maven 运行时依赖，由 Spring Boot 统一管理版本并打入可执行 JAR。升级到新 JAR 后无需单独安装驱动。
 
 ![数据库类型下拉框和驱动安装状态](docs/screenshots/source-types.png)
 
-| 数据库类型 | JDBC 驱动类 | URL 示例 | 默认构建 |
+| 数据库类型 | JDBC 驱动类 | URL 示例 | Maven 依赖 |
 | --- | --- | --- | --- |
-| PostgreSQL | `org.postgresql.Driver` | `jdbc:postgresql://localhost:5432/business` | 已包含，已实测 |
-| H2 (TCP) | `org.h2.Driver` | `jdbc:h2:tcp://localhost:9092/business` | 已包含，已实测 |
-| MySQL | `com.mysql.cj.jdbc.Driver` | `jdbc:mysql://localhost:3306/business` | 需安装驱动 |
-| MariaDB | `org.mariadb.jdbc.Driver` | `jdbc:mariadb://localhost:3306/business` | 需安装驱动 |
-| SQL Server | `com.microsoft.sqlserver.jdbc.SQLServerDriver` | `jdbc:sqlserver://localhost:1433;databaseName=business;encrypt=true` | 需安装驱动 |
-| Oracle | `oracle.jdbc.OracleDriver` | `jdbc:oracle:thin:@//localhost:1521/ORCLPDB1` | 需安装驱动 |
+| PostgreSQL | `org.postgresql.Driver` | `jdbc:postgresql://localhost:5432/business` | `org.postgresql:postgresql` |
+| H2 (TCP) | `org.h2.Driver` | `jdbc:h2:tcp://localhost:9092/business` | `com.h2database:h2` |
+| MySQL | `com.mysql.cj.jdbc.Driver` | `jdbc:mysql://localhost:3306/business` | `com.mysql:mysql-connector-j` |
+| MariaDB | `org.mariadb.jdbc.Driver` | `jdbc:mariadb://localhost:3306/business` | `org.mariadb.jdbc:mariadb-java-client` |
+| SQL Server | `com.microsoft.sqlserver.jdbc.SQLServerDriver` | `jdbc:sqlserver://localhost:1433;databaseName=business;encrypt=true` | `com.microsoft.sqlserver:mssql-jdbc` |
+| Oracle | `oracle.jdbc.OracleDriver` | `jdbc:oracle:thin:@//localhost:1521/ORCLPDB1` | `com.oracle.database.jdbc:ojdbc17` |
 
-**添加驱动**时，把厂商提供的 JDBC 驱动作为运行时依赖加入 [backend/pom.xml](backend/pom.xml)，重新打包并重启。下拉框的「已安装」表示服务端能加载驱动类。连通性、权限和具体数据库版本需在目标环境验证。MySQL 和 MariaDB 使用 Catalog 选择业务库。H2 业务连接仅允许独立的 TCP 或 SSL 服务，配置库仍可用本地文件 H2。
+下拉框的「已安装」表示服务端能加载驱动类。填写目标地址和账号后，点击「测试连接」检查连通性和读取权限。新增驱动仅用于业务数据源，配置库仍支持 H2 和 PostgreSQL。MySQL 和 MariaDB 使用 Catalog 选择业务库。H2 业务连接仅允许独立的 TCP 或 SSL 服务，配置库仍可用本地文件 H2。
 
 JDBC URL 仅允许对应类型已登记的格式和参数，示例为 `jdbc:postgresql://db.example.org:5432/business?sslmode=verify-full`。账号和密码单独填写，URL 会在列表中显示。业务账号应仅授予查询所需权限，连接池同时请求只读模式。
 
-**扩展其他类型**可以通过部署端 YAML 登记驱动和 URL 规则。以下为占位示例，需要替换成实际驱动和对应的连接格式。类型编码在启动时转为大写，不能与已有类型重复。请限制 URL 可用的参数，避免允许凭据或初始化脚本。只在服务端登记可信驱动。
+**扩展其他类型**时，将对应驱动作为运行时依赖加入后端，重新打包，并通过部署端 YAML 登记驱动和 URL 规则。自定义驱动尚未安装时，只能保存停用的配置。以下为占位示例，需要替换成实际驱动和对应的连接格式。类型编码在启动时转为大写，不能与已有类型重复。请限制 URL 可用的参数，避免允许凭据或初始化脚本。只在服务端登记可信驱动。
 
 ```yaml
 oc:

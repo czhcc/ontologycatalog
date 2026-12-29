@@ -54,19 +54,27 @@ with sync_playwright() as pw:
     types = t.locator(".dbform .el-select").first
     types.click()
     dropdown = t.locator(".el-select-dropdown:visible")
-    expect(dropdown).to_contain_text("PostgreSQL")
-    expect(dropdown).to_contain_text("H2 (TCP)")
+    drivers = [
+        ("MySQL", "com.mysql.cj.jdbc.Driver", "jdbc:mysql://localhost:3306/business"),
+        ("MariaDB", "org.mariadb.jdbc.Driver", "jdbc:mariadb://localhost:3306/business"),
+        ("SQL Server", "com.microsoft.sqlserver.jdbc.SQLServerDriver",
+         "jdbc:sqlserver://localhost:1433;databaseName=business;encrypt=true"),
+        ("Oracle", "oracle.jdbc.OracleDriver", "jdbc:oracle:thin:@//localhost:1521/ORCLPDB1"),
+        ("H2 (TCP)", "org.h2.Driver", "jdbc:h2:tcp://localhost:9092/business"),
+        ("PostgreSQL", "org.postgresql.Driver", "jdbc:postgresql://localhost:5432/business"),
+    ]
+    for label, _, _ in drivers:
+        option = dropdown.locator(".el-select-dropdown__item").filter(has=t.get_by_text(label, exact=True))
+        expect(option.locator("small")).to_have_text("已安装")
     if not empty:
         snap("source-types")
-    dropdown.get_by_text("MySQL", exact=True).click()
-    expect(t.get_by_role("textbox", name="JDBC URL")).to_have_value("jdbc:mysql://localhost:3306/business")
-    expect(t.get_by_role("textbox", name="JDBC 驱动类")).to_have_value("com.mysql.cj.jdbc.Driver")
-    if t.locator(".dbform .unavailable").is_visible():
-        expect(t.get_by_role("button", name="测试连接")).to_be_disabled()
-    pick(types, "H2 (TCP)")
-    expect(t.get_by_role("textbox", name="JDBC 驱动类")).to_have_value("org.h2.Driver")
-    expect(t.get_by_role("textbox", name="JDBC URL")).to_have_value("jdbc:h2:tcp://localhost:9092/business")
-    pick(types, "PostgreSQL")
+    for index, (label, driver, template) in enumerate(drivers):
+        if index:
+            types.click()
+        dropdown.get_by_text(label, exact=True).click()
+        expect(t.get_by_role("textbox", name="JDBC 驱动类")).to_have_value(driver)
+        expect(t.get_by_role("textbox", name="JDBC URL")).to_have_value(template)
+        expect(t.get_by_role("button", name="测试连接")).to_be_enabled()
     t.get_by_role("textbox", name="JDBC URL").fill("jdbc:postgresql://127.0.0.1:55432/business")
     for hint, value in [("例如 薪酬中心", "人事主数据"), ("例如 payroll", "directory"),
                         ("只读账号", "oc_reader"), ("数据库密码", "demo-read")]:

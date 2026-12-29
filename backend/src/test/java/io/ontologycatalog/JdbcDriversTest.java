@@ -2,22 +2,31 @@ package io.ontologycatalog;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.*;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class JdbcDriversTest {
   private final JdbcDrivers registry = new JdbcDrivers();
 
   @Test
-  void dropdownReflectsRuntimeDriversAndTemplates() {
-    assertTrue(registry.types().size() >= 6);
+  void bundledDriversAcceptTheirRegisteredTemplates() throws SQLException {
+    assertEquals(
+        Set.of("POSTGRESQL", "H2", "MYSQL", "MARIADB", "SQLSERVER", "ORACLE"),
+        registry.types().stream().map(JdbcDrivers.Type::databaseType).collect(Collectors.toSet()));
     for (var t : registry.types()) {
-      assertEquals(t, registry.resolve(t.databaseType(), t.driverClassName(), t.template(), false));
-      if (!t.installed())
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> registry.resolve(t.databaseType(), null, t.template(), true));
+      assertTrue(t.installed(), t.databaseType());
+      assertEquals(t, registry.resolve(t.databaseType(), t.driverClassName(), t.template(), true));
+      var driver = DriverManager.getDriver(t.template());
+      assertEquals(t.driverClassName(), driver.getClass().getName(), t.databaseType());
+      assertTrue(driver.acceptsURL(t.template()), t.databaseType());
     }
+  }
+
+  @Test
+  void acceptsSupportedConnectionOptions() {
     assertEquals(
         "org.postgresql.Driver",
         registry
@@ -72,6 +81,9 @@ class JdbcDriversTest {
                 "jdbc:warehouse://[a-z]+/[a-z]+")));
     var t = registry.resolve("WAREHOUSE", null, "jdbc:warehouse://host/db", false);
     assertFalse(t.installed());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> registry.resolve("WAREHOUSE", null, t.template(), true));
     assertEquals("example.Driver", t.driverClassName());
   }
 }
