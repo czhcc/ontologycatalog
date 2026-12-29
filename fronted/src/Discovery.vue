@@ -41,7 +41,7 @@ import {
   targets,
   navigate,
   load,
-  discard,
+  prepareLeave,
   busy,
   refresh,
   replace,
@@ -136,7 +136,7 @@ async function open(h: Hit) {
 }
 async function save() {
   const d = domains.value.find((v) => v.domain === dest.value);
-  if (!d || !(await discard())) return;
+  if (!d || !(await prepareLeave())) return;
   busy.value = true;
   try {
     const result = await request<{ target: string }>(

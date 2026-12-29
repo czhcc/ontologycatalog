@@ -31,9 +31,17 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 ## 业务名称与编码
 
-在左上角点击「＋」，填写**领域名称**和**领域编码**，可选填领域描述。名称可以使用中文，编码是接口、映射和权限使用的唯一标识。点击「开始建模」后，服务端会先保存首版草稿（v1）。即使尚未添加对象，退出后用同一账号重新登录，也能在左上角的领域列表中找到它。后续修改请点击「保存草稿」或「发布」，只有发布后才会更新在线版本。也可以直接打开「本体生成」选择业务表，预览和保存生成草稿时会保留新领域的名称与描述。
+在左上角点击「＋」，填写**领域名称**和**领域编码**，可选填领域描述。名称可以使用中文，编码是接口、映射和权限使用的唯一标识。点击「开始建模」后，服务端会先保存首版草稿（v1）。即使尚未添加对象，退出后用同一账号重新登录，也能在左上角的领域列表中找到它。也可以直接打开「本体生成」选择业务表，预览和保存生成草稿时会保留新领域的名称与描述。
 
 ![新建领域时分别填写中文名称、英文编码和描述](docs/screenshots/domain-create.png)
+
+**自动保存草稿，手动发布。** 新增、修改或移除对象类型、属性和关系类型，调整映射或领域设置后，停止编辑约 1 秒，工作台会把当前领域模型保存到配置库。点击「保存草稿」可以立即保存，内容没有变化时不会重复创建版本。切换领域、新建领域或退出登录前会先保存未完成的修改。
+
+- 顶部显示「草稿已保存」后即可关闭页面。每次写入都会生成一个可查阅的编辑版本。应用模型 JSON 和载入历史版本也遵循这一规则。尚未应用的弹窗内容、本体生成向导和独立知识页仍按各自的操作保存。
+- 例如下图的编辑版本已经包含新属性名称，在线版本仍使用原名称。只有手动点击「发布」并通过校验，才会更新对象浏览、关系图和线上查询。
+- 保存失败时，编辑内容保留在当前页面。连接恢复后可点「保存草稿」重试。若其他人已保存更新，先复制「模型 JSON」中的本地内容，再重新加载并合并，避免覆盖他人修改。确认「放弃更改」会丢弃尚未保存的内容。
+
+![对象类型编辑区的草稿保存状态与在线版本](docs/screenshots/draft-autosave.png)
 
 | 定义 | 界面名称 | 编码示例 | 保存到模型 JSON 的字段 |
 | --- | --- | --- | --- |
@@ -467,7 +475,7 @@ PY
 
 | 前端模块 | 职责 |
 | --- | --- |
-| [App.vue](fronted/src/App.vue)、[workspace.ts](fronted/src/workspace.ts) | 切换领域、保护未保存修改、JSON 编辑、版本管理及发布 |
+| [App.vue](fronted/src/App.vue)、[workspace.ts](fronted/src/workspace.ts) | 切换领域、自动保存模型草稿、JSON 编辑、版本管理及手动发布 |
 | [ModelEditor.vue](fronted/src/ModelEditor.vue)、[model.ts](fronted/src/model.ts) | 对象、属性与关系定义，物理映射及改名联动 |
 | [Generator.vue](fronted/src/Generator.vue)、[generation.ts](fronted/src/generation.ts)、[GenerationPreview.vue](fronted/src/GenerationPreview.vue) | 选表与映射确认、候选过滤、增量和关系图预览 |
 | [Browse.vue](fronted/src/Browse.vue)、[api.ts](fronted/src/api.ts) | 实例过滤、分页、正反向关系遍历及请求处理 |
@@ -518,6 +526,7 @@ curl -fsS -b "$COOKIE" 'http://127.0.0.1:8080/api/domains/hr/objects/Department/
 - `mvn clean verify` 运行 Java 测试，覆盖映射校验、H2 迁移、版本并发、引用保护与事务回滚，并打包工作台。
 - `pnpm --dir fronted test` 在仓库根目录运行前端测试。
 - `python3 demo/workspace.py` 对运行中的服务验证逻辑模型、跨领域引用、知识页面与删除保护。无需业务库，成功后清理测试领域。
+- `python3 demo/autosave_browser.py` 使用 Playwright 与 Chromium 验证新增和修改对象、属性、关系，覆盖注销重登、切换领域、保存期间继续输入和发布、保存失败重试、版本冲突和在线版本隔离。可用 H2 或 PostgreSQL 配置库，无需业务表。在独立测试实例中运行，会创建两个随机编码的领域。
 - `python3 demo/names_browser.py` 在已发布「人力资源」（`hr`）示例的独立演示实例中执行。使用 Playwright 与 Chromium，检查中文名称、无效及重复编码、保存失败后保留输入、新建后注销再登录、发布后改名、稳定 ID、属性筛选、双向关系查询和旧领域补名。会新增两个带随机后缀的测试领域。
 - `python3 demo/generation.py` 使用六张演示表，检查候选生成、预览隔离、冲突、手工命名保留、增量重跑和实际关系查询。成功后清理临时领域。
 - `python3 demo/knowledge.py` 验证知识源、解析、同步、删除保护、晋升、检索、来源快照和清理。使用独立的演示实例，需包含上述表和字段注释。

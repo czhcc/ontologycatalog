@@ -219,6 +219,9 @@ header strong {
   color: var(--ink);
   font-size: 16px;
 }
+.draft-error {
+  color: var(--el-color-danger);
+}
 header small {
   border-left: 1px solid var(--line);
   padding-left: 12px;

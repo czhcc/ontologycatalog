@@ -25,6 +25,7 @@ import {
   discover,
   revision,
   confirmAction,
+  prepareLeave,
   refresh,
   replace,
   load,
@@ -102,6 +103,7 @@ async function remove() {
     ))
   )
     return;
+  if (!(await prepareLeave())) return;
   await request(
     base.value + "?expected=" + revision.value + "&force=true",
     "DELETE",

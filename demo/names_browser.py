@@ -33,10 +33,10 @@ with sync_playwright() as pw:
         t.screenshot(path=str(Path(shots) / (name + ".png")), full_page=True)
 
     def publish():
-        with t.expect_response(lambda r: r.request.method == "PUT" and "/domains/" + code + "?" in r.url) as resp:
+        with t.expect_response(lambda r: r.request.method == "PUT" and "/domains/" + code + "?" in r.url and "publish=true" in r.url) as resp:
             click("发布")
         assert resp.value.ok, resp.value.text()
-        expect(t.locator("main > header")).not_to_contain_text("未保存")
+        expect(t.locator("main > header")).to_contain_text("在线 v" + str(resp.value.json()["revision"]))
         return t.request.get(url + "/api/domains/" + code + "?live=true").json()["model"]
 
     def login():
@@ -99,7 +99,7 @@ with sync_playwright() as pw:
     expect(switcher).to_contain_text("人力资源")
     click("开始建模")
     expect(switcher).to_contain_text("员工中心")
-    expect(t.locator("main > header")).not_to_contain_text("未保存")
+    expect(t.locator("main > header")).to_contain_text("草稿已保存")
     saved = t.request.get(path).json()
     assert saved["revision"] == 1 and not saved["published"]
     assert saved["model"]["objects"] == [] and saved["model"]["links"] == []
@@ -128,6 +128,14 @@ with sync_playwright() as pw:
     t.locator(".props input[aria-label='属性名称']").first.fill("员工姓名")
     nav("关系类型")
     t.get_by_placeholder("例如 当前部门", exact=True).fill("所属部门")
+    expect(t.locator("main > header")).to_contain_text("草稿已保存")
+    assert t.request.get(path + "?live=true").json()["model"] == before
+    nav("对象浏览")
+    expect(results.locator("tbody tr")).to_have_count(4)
+    expect(results).to_contain_text("姓名")
+    expect(results).not_to_contain_text("员工姓名")
+    nav("对象类型")
+    snap("draft-autosave")
     after = publish()
     assert after["domain"] == code and after["subtitle"] == "员工管理"
     assert after["description"] == before["description"]
@@ -162,11 +170,13 @@ with sync_playwright() as pw:
     nav("领域设置")
     expect(t.locator("#subtitle")).to_have_value("")
     t.locator("#subtitle").fill("历史档案")
-    click("发布")
-    expect(t.locator("main > header")).to_contain_text("在线 v2")
+    with t.expect_response(lambda r: r.request.method == "PUT" and "publish=true" in r.url) as resp:
+        click("发布")
+    assert resp.value.ok, resp.value.text()
+    expect(t.locator("main > header")).to_contain_text("在线 v" + str(resp.value.json()["revision"]))
     t.reload(wait_until="networkidle")
     switcher.click()
-    expect(t.locator(".el-select-dropdown:visible").get_by_text("历史档案", exact=True)).to_be_visible()
+    expect(t.locator(".el-select-dropdown:visible .el-select-dropdown__item").filter(has_text=legacy)).to_contain_text("历史档案")
     assert t.request.get(url + "/api/domains/" + legacy + "?live=true").json()["model"]["subtitle"] == "历史档案"
     assert not errors, errors
     print("PASS Chinese names, code validation, stable IDs, mapped filters and both relationship directions")

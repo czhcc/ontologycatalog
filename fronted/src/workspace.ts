@@ -1,4 +1,4 @@
-import { ref, computed } from "vue";
+import { ref, computed, watch, onUnmounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "./api";
 import { normalize, displayDomain } from "./model";
@@ -34,9 +34,15 @@ export const tab = ref(0),
   selection = ref(""),
   revision = ref(0),
   busy = ref(false);
-const baseline = ref(JSON.stringify(model.value));
+export const manager = computed(
+  () => isAdmin.value || currentUser.value.domains[model.value.domain] === 4,
+);
+const serialized = computed(() => JSON.stringify(model.value));
+const baseline = ref(serialized.value);
+const saving = ref(false);
+export const draftError = ref("");
 export const dirty = computed(
-  () => JSON.stringify(model.value) !== baseline.value,
+  () => saving.value || serialized.value !== baseline.value,
 );
 export const live = computed(
   () => domains.value.find((d) => d.domain === model.value.domain)?.live,
@@ -60,12 +66,6 @@ export async function confirmAction(message: string, action = "确认删除") {
   } catch {
     return false;
   }
-}
-export async function discard() {
-  return (
-    !dirty.value ||
-    (await confirmAction("放弃编辑区尚未保存的更改？", "放弃更改"))
-  );
 }
 export function withDomainNames(list: Target[]) {
   return list.map((target) => ({
@@ -96,13 +96,14 @@ export function replace(m: Model, rev?: number) {
     rev === undefined ? model.value : undefined,
   );
   if (rev !== undefined) {
+    draftError.value = "";
     revision.value = rev;
     baseline.value = rev || !m.domain ? JSON.stringify(model.value) : "";
   }
-  navigate(isAdmin.value || currentUser.value.domains[m.domain] === 4 ? 0 : 4);
+  navigate(manager.value ? 0 : 4);
 }
 export async function load(domain: string) {
-  if (!domain || busy.value || !(await discard())) return;
+  if (!domain || busy.value || !(await prepareLeave(true))) return;
   busy.value = true;
   try {
     const s = await request<Snapshot>(domainPath(domain));
@@ -143,19 +144,115 @@ export async function createDraft(m: Model) {
   });
   replace(saved.model, saved.revision);
 }
-export async function save(publish: boolean) {
-  if (busy.value) return;
-  checkDomainName(model.value);
+// A draft PUT must not lock the editor or replace inputs typed during the request.
+let pending: Promise<void> | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+async function writeDraft() {
+  const sent = serialized.value;
+  const snapshot: Model = JSON.parse(sent);
+  saving.value = true;
+  draftError.value = "";
+  try {
+    checkDomainName(snapshot);
+    const saved = await writeModel(snapshot, revision.value, false);
+    revision.value = saved.revision;
+    baseline.value = sent;
+    const row = domains.value.find((d) => d.domain === snapshot.domain);
+    if (row) {
+      row.revision = saved.revision;
+      if (!row.live) {
+        row.subtitle = saved.model.subtitle;
+        row.tag_key = saved.model.tagKey ?? row.tag_key;
+      }
+    }
+  } catch (error) {
+    draftError.value = error instanceof Error ? error.message : "请检查连接";
+    throw error;
+  } finally {
+    saving.value = false;
+  }
+}
+
+function saveDraft() {
+  if (!pending)
+    pending = writeDraft().finally(() => {
+      pending = undefined;
+    });
+  return pending;
+}
+
+function scheduleDraft() {
+  clearTimeout(timer);
+  if (!dirty.value) draftError.value = "";
+  if (!manager.value || !revision.value || !dirty.value || busy.value) return;
+  timer = setTimeout(() => {
+    if (!busy.value && !pending && dirty.value)
+      saveDraft().catch(() => ElMessage.error("草稿保存失败：" + draftError.value));
+  }, 1000);
+}
+
+export function useDraftAutosave() {
+  // Acknowledging an older snapshot may make a subsequent undo dirty again.
+  watch([serialized, baseline], scheduleDraft);
+  // Resume after a failed publication or another blocking workspace operation.
+  watch(busy, (locked) => {
+    if (!locked && dirty.value && !draftError.value) scheduleDraft();
+  });
+  onUnmounted(() => clearTimeout(timer));
+  return computed(() => {
+    if (!manager.value) return "";
+    if (saving.value) return "正在保存";
+    if (draftError.value) return "保存失败";
+    if (dirty.value) return "等待保存";
+    return revision.value === live.value ? "" : "草稿已保存";
+  });
+}
+
+// Drain the current request first so the next PUT uses the acknowledged revision.
+async function flushDraft() {
+  clearTimeout(timer);
+  if (pending) await pending;
+  if (dirty.value) await saveDraft();
+}
+
+export async function prepareLeave(allowDiscard = false) {
+  if (busy.value) return false;
+  if (!dirty.value) return true;
   busy.value = true;
   try {
-    const s = await writeModel(model.value, revision.value, publish);
+    await flushDraft();
+    return true;
+  } catch (error) {
+    if (!allowDiscard) throw error;
+    return await confirmAction(
+      "草稿保存失败：" + draftError.value + "。放弃未保存的更改并继续？",
+      "放弃更改",
+    );
+  } finally {
+    busy.value = false;
+  }
+}
+
+export async function save(publish: boolean) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    if (!publish) {
+      await flushDraft();
+      ElMessage.success("草稿已保存，线上版本保持不变");
+      return;
+    }
+    clearTimeout(timer);
+    if (pending) await pending;
+    checkDomainName(model.value);
+    const s = await writeModel(model.value, revision.value, true);
     model.value = normalize(s.model);
     revision.value = s.revision;
-    baseline.value = JSON.stringify(model.value);
+    baseline.value = serialized.value;
+    draftError.value = "";
     await refresh();
-    ElMessage.success(
-      publish ? "已发布版本 " + revision.value : "草稿已保存，线上版本保持不变",
-    );
+    ElMessage.success("已发布版本 " + revision.value);
   } finally {
     busy.value = false;
   }

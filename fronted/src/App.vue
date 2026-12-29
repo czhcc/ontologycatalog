@@ -56,7 +56,10 @@ import {
   createDraft,
   dirty,
   discover,
-  discard,
+  prepareLeave,
+  manager,
+  draftError,
+  useDraftAutosave,
   domains,
   live,
   load,
@@ -94,9 +97,7 @@ import Tools from "./Tools.vue";
 import Reviews from "./Reviews.vue";
 import { isAdmin, currentUser } from "./workspace";
 defineProps<{ username: string }>();
-const manager = computed(
-  () => isAdmin.value || currentUser.value.domains[model.value.domain] === 4,
-);
+const draftStatus = useDraftAutosave();
 const canEdit = computed(
   () =>
     isAdmin.value ||
@@ -126,8 +127,13 @@ watch(
 );
 const globalTab = (i: number) => i === 4 || i === 3 || i >= 9;
 async function logout() {
-  if (!(await discard())) return;
-  await request("/api/session", "DELETE");
+  if (!(await prepareLeave(true))) return;
+  busy.value = true;
+  try {
+    await request("/api/session", "DELETE");
+  } finally {
+    busy.value = false;
+  }
   window.removeEventListener("beforeunload", leave);
   window.location.reload();
 }
@@ -173,7 +179,7 @@ const counts = computed(() => [
   model.value.links.length,
 ]);
 async function start(demo = false) {
-  if (!(await discard())) return;
+  if (!(await prepareLeave())) return;
   sample.value = demo;
   domain.value = demo ? example.domain : "";
   newName.value = demo ? example.subtitle : "";
@@ -217,7 +223,7 @@ async function history() {
   modal.value = "history";
 }
 async function restore(r: number) {
-  if (!(await discard())) return;
+  if (!(await prepareLeave())) return;
   const s = await request<Snapshot>(base.value + "?revision=" + r);
   replace(s.model);
   modal.value = "";
@@ -373,7 +379,11 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             }}</strong
           >
           <template v-if="model.domain && !globalTab(tab)">
-            <small>{{ dirty ? "未保存 · " : "" }}编辑 v{{ revision }}</small>
+            <small role="status" :title="draftError">
+              <span v-if="draftStatus" :class="{ 'draft-error': draftError }"
+                >{{ draftStatus }} · </span
+              >编辑 v{{ revision }}
+            </small>
             <ElTag :type="live ? 'success' : 'info'" round>{{
               live ? "在线 v" + live : "未发布"
             }}</ElTag>
@@ -503,7 +513,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             placeholder="例如 管理人员、部门与任职关系"
           />
         </label>
-        <small>点击「开始建模」会保存首版草稿。后续修改请手动保存或发布。</small>
+        <small>点击「开始建模」会保存首版草稿。后续修改自动保存为草稿，需手动发布。</small>
       </div>
       <template v-if="modal === 'json'"
         ><p>可复制配置或粘贴新模型，领域编码须与当前领域一致。</p>
@@ -515,7 +525,7 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           spellcheck="false"
       /></template>
       <template v-if="modal === 'history'"
-        ><p>载入旧版本仅替换编辑区，重新发布后生效。</p>
+        ><p>载入旧版本后，修改会自动保存为草稿，手动发布后才会生效。</p>
         <ElTable :data="versions"
           ><ElTableColumn prop="revision" label="版本" /><ElTableColumn
             label="状态"
