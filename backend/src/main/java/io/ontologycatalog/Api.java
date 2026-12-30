@@ -116,6 +116,12 @@ class Api {
 
 @RestControllerAdvice
 class ApiErrors {
+  @ExceptionHandler(ChatClient.Failure.class)
+  @ResponseStatus(HttpStatus.BAD_GATEWAY)
+  Map<String, String> modelFailure(ChatClient.Failure e) {
+    return Map.of("message", e.getMessage());
+  }
+
   @ExceptionHandler(Access.Denied.class)
   @ResponseStatus(HttpStatus.FORBIDDEN)
   Map<String, String> denied() {

@@ -17,3 +17,4 @@ fronted/dist/
 
 __pycache__/
 **/data/source.key
+**/data/model.key

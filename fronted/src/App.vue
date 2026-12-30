@@ -32,6 +32,8 @@ import {
   SwitchButton,
   Menu,
   MagicStick,
+  Cpu,
+  Opportunity,
   Box,
   Connection,
   Search,
@@ -88,6 +90,8 @@ import Browse from "./Browse.vue";
 import CatalogPanel from "./CatalogPanel.vue";
 import Pages from "./Pages.vue";
 import Graph from "./Graph.vue";
+import ModelPanel from "./ModelPanel.vue";
+import AiWorkbench from "./AiWorkbench.vue";
 import Generator from "./Generator.vue";
 import Collection from "./Collection.vue";
 import Discovery from "./Discovery.vue";
@@ -105,8 +109,8 @@ const canEdit = computed(
 );
 const order = computed(() =>
   [
-    0, 1, 8, 2, 5, 23, 3, 6, 9, 4, 13, 14, 10, 11, 12, 15, 16, 17, 7, 18, 19,
-    20, 21, 22,
+    0, 1, 8, 25, 2, 5, 23, 3, 6, 9, 4, 13, 14, 10, 11, 12, 15, 16, 17, 7, 24,
+    18, 19, 20, 21, 22,
   ].filter(
     (i) =>
       isAdmin.value ||
@@ -125,7 +129,7 @@ watch(
       ?.scrollIntoView({ block: "nearest" }),
   { flush: "post" },
 );
-const globalTab = (i: number) => i === 4 || i === 3 || i >= 9;
+const globalTab = (i: number) => i === 4 || i === 3 || (i >= 9 && i !== 25);
 async function logout() {
   if (!(await prepareLeave(true))) return;
   busy.value = true;
@@ -162,6 +166,8 @@ const nav = [
   { title: "审计日志", icon: Document },
   { title: "修改密码", icon: Lock },
   { title: "数据源管理", icon: Coin, group: "数据管理" },
+  { title: "模型管理", icon: Cpu },
+  { title: "智能建模", icon: Opportunity },
 ];
 const modal = ref(""),
   sample = ref(false),
@@ -334,9 +340,8 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
           >
         </nav>
         <div class="account">
-          <b>{{ username.slice(0, 1).toUpperCase() }}</b><span>{{
-            username
-          }}</span
+          <b>{{ username.slice(0, 1).toUpperCase() }}</b
+          ><span>{{ username }}</span
           ><ElButton
             link
             title="退出登录"
@@ -369,9 +374,9 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             >{{
               tab === 23 || tab === 3
                 ? "数据管理"
-                : tab >= 18
+                : tab >= 18 && tab !== 25
                   ? "系统管理"
-                  : tab >= 15
+                  : tab >= 15 && tab !== 25
                     ? "智能体服务"
                     : globalTab(tab)
                       ? "全局知识"
@@ -387,7 +392,10 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             <ElTag :type="live ? 'success' : 'info'" round>{{
               live ? "在线 v" + live : "未发布"
             }}</ElTag>
-            <div v-if="tab !== 8 && manager" class="row push actions">
+            <div
+              v-if="tab !== 8 && tab !== 25 && manager"
+              class="row push actions"
+            >
               <ElButton
                 text
                 :icon="Clock"
@@ -427,6 +435,8 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             <div id="tools" class="row push"></div>
           </div>
           <DataSources v-if="tab === 23 && isAdmin" />
+          <ModelPanel v-else-if="tab === 24 && isAdmin" />
+          <AiWorkbench v-else-if="tab === 25 && isAdmin" />
           <Reviews v-else-if="tab === 13" />
           <Tools v-else-if="tab === 15 || tab === 16" :key="tab" />
           <Members v-else-if="tab === 19 && !isAdmin" /><Governance
@@ -513,7 +523,9 @@ onUnmounted(() => window.removeEventListener("beforeunload", leave));
             placeholder="例如 管理人员、部门与任职关系"
           />
         </label>
-        <small>点击「开始建模」会保存首版草稿。后续修改自动保存为草稿，需手动发布。</small>
+        <small
+          >点击「开始建模」会保存首版草稿。后续修改自动保存为草稿，需手动发布。</small
+        >
       </div>
       <template v-if="modal === 'json'"
         ><p>可复制配置或粘贴新模型，领域编码须与当前领域一致。</p>

@@ -1,6 +1,6 @@
 # Ontology Catalog
 
-支持[多 JDBC 业务数据源与跨库对象映射](#多数据源管理与动态映射)。可从业务表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
+支持[LLM 智能建模](#llm-模型管理与智能建模)和[多 JDBC 业务数据源与跨库对象映射](#多数据源管理与动态映射)。可从业务表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
 本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。支持[知识采集与统一检索](#知识采集与统一检索)，可从 Markdown、CSV、JDBC 表与字段注释和外部 API 获取知识，审核后发布。外部智能体可以通过[本体 MCP 服务](#本体-mcp-服务与权限治理)使用 9 个受权限保护的工具。
 
@@ -27,7 +27,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 [application.yml](backend/src/main/resources/application.yml) 默认启用 [application-local.yml](backend/src/main/resources/application-local.yml)，也可显式指定 `--spring.profiles.active=local`。H2 数据文件位于**启动进程的工作目录**下的 `data/ontologycatalog.mv.db`，重启请沿用同一目录。备份前先停止应用。H2 保存本体、版本、知识片段、来源快照、同步记录、索引、映射和标签。切换配置库不会自动复制两个库之间的内容。
 
-**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。
+**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。V17 新增独立的 LLM 模型配置表。
 
 ## 业务名称与编码
 
@@ -155,7 +155,7 @@ pnpm dev
 
 独立部署时将 `dist/` 的内容发布到站点根目录，并配置 Web 服务器将 `/api` 原路径转发到后端。开发和预览代理只在 Vite 运行时生效。
 
-## 六阶段功能
+## 七阶段功能
 
 | 阶段 | 工作台操作 | 保存和发布规则 |
 | --- | --- | --- |
@@ -166,8 +166,61 @@ pnpm dev
 | 五 · 知识采集与治理 | 左侧导航、管理员登录、知识源与片段、同步监控、晋升、统一检索和可选片段图层 | 同步只维护采集记录。晋升生成草稿并保留来源快照，人工发布后成为正式知识 |
 | 六 · 智能体及权限治理 | 用户与领域授权、API Token、MCP 工具测试、知识审核、反馈与审计 | 访问遵循调用者权限。业务对象只读，智能体新增知识进入草稿，正式版由人工发布 |
 | 六 · 多数据源增强 | 连接测试、只读连接池、按库选表、属性与关系映射、注释同步 | 按业务键跨库合并，REST 和 MCP 共用数据源、Schema 与表授权 |
+| 七 · LLM 模型管理与智能建模 | 多模型、默认选择、连接测试、按需求或选表生成对象、属性与关系 | 校验后自动保存增量草稿，人工核对与发布 |
 
 逻辑关系可用 `@<UUID>` 引用其他领域已发布的对象类型。跨领域引用用于表达语义，实例遍历仍需本领域的物理关系映射。负责人为说明信息，公理文本可保存和导出，当前没有推理引擎。Markdown 预览支持标题、粗体和列表等基础格式。
+
+## LLM 模型管理与智能建模
+
+第七阶段提供两条建模路径。已有业务表时，可让模型建议对象、属性映射和关系。尚无业务表时，可以先描述业务需求，生成逻辑本体。**生成通过校验后自动保存为领域草稿，只有用户手动发布才更新在线版本。** 未配置 LLM 时，[规则生成](#从数据表生成本体)、手工编辑、统一检索和 MCP 服务照常可用。
+
+### 配置模型
+
+1. 用系统管理员账号打开「系统管理 → 模型管理 → 新增模型」。模型管理和智能建模均限系统管理员，普通用户与 MCP Token 不能访问这两组接口。
+2. 输入中文显示名称、服务商提供的模型标识、OpenAI 兼容 API 根地址和 API Key。例如本机 vLLM 可填 `http://127.0.0.1:8000/v1` 和实际部署的模型标识。地址需从 **Spring Boot 服务所在机器** 可达，末尾无需加 `/chat/completions`。免鉴权的本地服务可用 `local` 作为占位密钥。远程地址请使用 HTTPS。
+3. 保存后点击「测试连接」。测试发送一条简短的对话请求，显示响应耗时。首个启用的模型自动成为默认模型，可按名称或标识搜索、切换默认模型、编辑、停用或删除。修改服务地址必须重新填写密钥，地址未变时留空保留原密钥。
+
+![模型管理、默认模型和连接测试](docs/screenshots/model-management.png)
+
+**配置与升级**　Flyway V17 在 H2 和 PostgreSQL 中创建 `oc_model_profile`。配置库保存模型配置和密钥密文，列表与编辑接口均不返回密钥。模型密钥与 JDBC 数据源密钥分开管理。
+
+| 环境变量 | 缺省行为 |
+| --- | --- |
+| `OC_MODEL_MASTER_KEY` | 可指定 32 个随机字节的 Base64 编码。多实例须共享同一主密钥 |
+| `OC_MODEL_KEY_FILE` | 未设主密钥时，首次保存模型会生成 `./data/model.key`。请持久化该文件，与配置库分开备份。迁移时恢复原密钥 |
+| `OC_MODEL_TIMEOUT_SECONDS` | 单次调用默认 90 秒，可设为 1 至 600 秒 |
+
+### 生成、核对与发布
+
+选中或新建业务领域，打开「本体建模 → 智能建模」，选择启用的模型。可只填写业务描述，也可选择最多 20 张表。使用[本地演示](#本地演示)中的 `hr.people`、`hr.contact` 和 `hr.departments` 时，可输入以下需求。
+
+> 建立员工与部门两个对象。按人员编号合并人员主表和联系方式表，映射姓名、邮箱、部门编号，再通过部门编号建立员工到部门的所属关系。
+
+![智能建模的业务需求、模型选择与选表范围](docs/screenshots/ai-modeling.png)
+
+点击「生成并保存草稿」前，请核对服务地址和发送范围。工作台发送需求、领域名称、现有对象与属性及关系摘要、所选表的字段、键和相关外键元数据。表与字段注释默认关闭。生成过程不抽取业务数据行，也不发送数据库密码或知识页正文。请只选择经授权的模型服务，避免在需求和注释中包含敏感信息。
+
+- **增量扩展**　可以新增对象、属性和关系，向已有对象补充来源表，或为现有逻辑属性绑定类型兼容的字段。保留已有名称、主键、UUID、说明和已绑定的属性映射。无法校验的草稿请先回到编辑器修正。
+- **字段与关系**　模型可推断未声明物理外键的关系，支持逻辑关系、外键属性和中间表。若新属性缺少列映射，只在所选来源中有唯一的同名兼容列时按规则补全，匹配时忽略大小写与下划线。补全或存在歧义时显示提示，发布前需核对业务含义。
+- **保存与回退**　服务端只接收结构化增量，检查选表范围、列、主键、类型和关系端点。调用失败、返回结构非法、校验不通过、无新增项或版本冲突时不会追加草稿。若他人已提交修改，请重新加载后再生成。已保存的结果可通过「版本记录」载入旧版本恢复，仍需手动发布。
+- **发布验证**　核对关系图和右侧增量清单，点击「查看对象与映射」调整字段，进入「关系类型」核对方向。点击「检查映射」和「发布」，再到「对象浏览」查询人员及其部门。模型输出存在不确定性，结构校验无法判断所有业务语义。
+
+![自动保存的未发布草稿、关系图和映射增量](docs/screenshots/ai-draft.png)
+
+截图中的 `test-chat` 是演示脚本使用的本地固定响应服务，便于重复验证多表场景。工程不内置模型权重。使用实际模型时，生成的名称、关系和字段选择可能不同。
+
+### 实现与测试
+
+模型配置移植自 [agent-graph 的模型管理模块](https://github.com/czhcc/agent-graph/tree/f5472de432ead7d5418b9a43cad82f186fa7ac4e/backend/app/src/main/java/com/czhcc/agentgraph/app)，复用了配置实体、版本控制、密钥加密、地址校验和[前端交互](https://github.com/czhcc/agent-graph/blob/f5472de432ead7d5418b9a43cad82f186fa7ac4e/frontend/src/ModelPanel.vue)。本工程使用 Java 21 HTTP 客户端调用非流式 Chat Completions，无需启动 agent-graph。[AiModeling](backend/src/main/java/io/ontologycatalog/AiModeling.java) 负责组织上下文和校验响应，[AiDraft](backend/src/main/java/io/ontologycatalog/AiDraft.java) 合并增量，复用原有映射校验和领域草稿事务。
+
+在已加载 `demo/init.sql` 的独立测试实例上运行以下命令。脚本会新增测试领域、账号或模型，并改变默认模型选择，请勿在生产环境运行。通过 `OC_TEST_URL` 指定服务地址，缺省为 `http://127.0.0.1:8080`。需要 Python、httpx、Playwright 与 Chromium。
+
+```bash
+python3 demo/ai.py
+python3 demo/ai_browser.py
+```
+
+接口测试使用本地模拟服务，覆盖权限、密钥留空更新、停用、版本冲突、异常回复、发送范围、重复生成、草稿隔离与真实 JDBC 查询。浏览器测试从新建领域开始，覆盖模型管理、选表、刷新恢复、手动发布和关系遍历。设置 `OC_SHOTS` 可保存三个工作台截图。详见[第七阶段验收记录](docs/stage-07-acceptance.md)。
 
 ## 本体 MCP 服务与权限治理
 
@@ -477,6 +530,7 @@ PY
 | --- | --- |
 | [App.vue](fronted/src/App.vue)、[workspace.ts](fronted/src/workspace.ts) | 切换领域、自动保存模型草稿、JSON 编辑、版本管理及手动发布 |
 | [ModelEditor.vue](fronted/src/ModelEditor.vue)、[model.ts](fronted/src/model.ts) | 对象、属性与关系定义，物理映射及改名联动 |
+| [ModelPanel.vue](fronted/src/ModelPanel.vue)、[AiWorkbench.vue](fronted/src/AiWorkbench.vue) | 模型配置、连接测试、智能建模、草稿预览 |
 | [Generator.vue](fronted/src/Generator.vue)、[generation.ts](fronted/src/generation.ts)、[GenerationPreview.vue](fronted/src/GenerationPreview.vue) | 选表与映射确认、候选过滤、增量和关系图预览 |
 | [Browse.vue](fronted/src/Browse.vue)、[api.ts](fronted/src/api.ts) | 实例过滤、分页、正反向关系遍历及请求处理 |
 | [CatalogPanel.vue](fronted/src/CatalogPanel.vue) | 源表目录、标签和领域设置 |
@@ -597,6 +651,11 @@ curl -fsS -b "$COOKIE" http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 | 方法与路径 | 用途 |
 | --- | --- |
 | GET、POST、DELETE /session | 当前会话、用户名密码登录、退出。30 分钟无操作后过期 |
+| GET、POST /models | 列出或创建模型。写入 name、modelName、baseUrl、apiKey、enabled 和 preferred |
+| POST /models/{id} | 编辑模型或更改启用、默认状态，附带 expectedVersion |
+| POST /models/{id}/test | 发送测试消息，成功返回 elapsedMs |
+| POST /models/{id}/delete | 按 expectedVersion 删除配置及密钥，不影响本体版本 |
+| POST /domains/{domain}/generation/ai-draft?expected=N | 传 modelId、modelVersion、instruction、tables、includeComments，返回 snapshot、changes、warnings、modelName。省略 modelId 时使用默认模型。无自动发布选项 |
 | GET、POST /governance/users | 用户列表、创建或编辑账号 |
 | POST /governance/password | 修改当前用户密码，需重新登录 |
 | GET、PUT /governance/grants/{name} | 领域、资产、工具授权 |

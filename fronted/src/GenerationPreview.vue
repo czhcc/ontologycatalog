@@ -25,7 +25,7 @@ onMounted(() => {
 });
 const { objects, links } = props.preview.model;
 function changeName(kind: string, code: string) {
-  if (kind === "属性") {
+  if (kind === "属性" || kind === "属性映射") {
     const [owner, field] = code.split(".");
     const object = objects.find((o) => o.name === owner);
     const property = object?.properties.find((p) => p.name === field);
@@ -33,7 +33,8 @@ function changeName(kind: string, code: string) {
       ? caption(object?.label + " / " + property.label, code)
       : code;
   }
-  const entries = kind === "对象" || kind === "合并来源" ? objects : links;
+  const entries =
+    kind === "对象" || kind === "合并来源" || kind === "来源" ? objects : links;
   return caption(entries.find((item) => item.name === code)?.label, code);
 }
 </script>

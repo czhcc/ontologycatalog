@@ -36,3 +36,6 @@ oc:
     username: ${OC_SOURCE_USER:oc_reader}
     password: ${OC_SOURCE_PASSWORD:}
     schemas: ${OC_SCHEMAS:public}
+  model-master-key: ${OC_MODEL_MASTER_KEY:}
+  model-key-file: ${OC_MODEL_KEY_FILE:./data/model.key}
+  model-timeout-seconds: ${OC_MODEL_TIMEOUT_SECONDS:90}

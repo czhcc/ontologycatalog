@@ -1,0 +1,95 @@
+package io.ontologycatalog;
+
+import java.io.*;
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Non-streaming OpenAI-compatible transport. Never forward keys through redirects or echo provider
+ * errors.
+ */
+@Component
+final class ChatClient {
+  private final HttpClient http =
+      HttpClient.newBuilder()
+          .connectTimeout(Duration.ofSeconds(10))
+          .followRedirects(HttpClient.Redirect.NEVER)
+          .build();
+  private final ObjectMapper json;
+  private final Duration timeout;
+  private static final int MAX_RESPONSE = 1024 * 1024;
+
+  ChatClient(ObjectMapper json, @Value("${oc.model-timeout-seconds}") int seconds) {
+    this.json = json;
+    timeout = Duration.ofSeconds(Math.clamp(seconds, 1, 600));
+  }
+
+  String complete(ModelCatalog.Selection selected, String system, String input) {
+    var profile = selected.profile();
+    var body =
+        Map.of(
+            "model",
+            profile.modelName(),
+            "stream",
+            false,
+            "messages",
+            List.of(
+                Map.of("role", "system", "content", system),
+                Map.of("role", "user", "content", input)));
+    try {
+      var request =
+          HttpRequest.newBuilder(URI.create(profile.baseUrl() + "/chat/completions"))
+              .timeout(timeout)
+              .header("Content-Type", "application/json")
+              .header("Authorization", "Bearer " + selected.key())
+              .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)))
+              .build();
+      long start = System.nanoTime();
+      var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      try (var stream = response.body()) {
+        if (response.statusCode() != 200)
+          throw failure("模型服务返回 HTTP " + response.statusCode() + "，请检查模型配置");
+        // The request timeout alone does not bound a stalled response body.
+        var read =
+            CompletableFuture.supplyAsync(
+                () -> {
+                  try {
+                    return stream.readNBytes(MAX_RESPONSE + 1);
+                  } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                  }
+                });
+        var bytes = read.get(timeout.toNanos() - (System.nanoTime() - start), TimeUnit.NANOSECONDS);
+        if (bytes.length > MAX_RESPONSE) throw failure("模型回复超过 1 MiB，请减少选表数量");
+        var content = json.readTree(bytes).at("/choices/0/message/content");
+        if (!content.isString() || content.asString().isBlank()) throw failure("未收到有效的模型回复");
+        return content.asString().strip();
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw failure("模型调用已中断");
+    } catch (HttpTimeoutException | TimeoutException e) {
+      throw failure("模型响应超时，请重试");
+    } catch (Failure e) {
+      throw e;
+    } catch (Exception e) {
+      throw failure("模型调用失败，请检查服务地址、密钥、网络与响应格式");
+    }
+  }
+
+  static final class Failure extends RuntimeException {
+    Failure(String message) {
+      super(message);
+    }
+  }
+
+  static Failure failure(String message) {
+    return new Failure(message);
+  }
+}
