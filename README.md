@@ -27,7 +27,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 [application.yml](backend/src/main/resources/application.yml) 默认启用 [application-local.yml](backend/src/main/resources/application-local.yml)，也可显式指定 `--spring.profiles.active=local`。H2 数据文件位于**启动进程的工作目录**下的 `data/ontologycatalog.mv.db`，重启请沿用同一目录。备份前先停止应用。H2 保存本体、版本、知识片段、来源快照、同步记录、索引、映射和标签。切换配置库不会自动复制两个库之间的内容。
 
-**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。V17 新增独立的 LLM 模型配置表。
+**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。V17 新增独立的 LLM 模型配置表。V18 增加模型类型与期望维度，原有模型自动归为对话模型，保留默认状态和密钥。
 
 ## 业务名称与编码
 
@@ -166,7 +166,7 @@ pnpm dev
 | 五 · 知识采集与治理 | 左侧导航、管理员登录、知识源与片段、同步监控、晋升、统一检索和可选片段图层 | 同步只维护采集记录。晋升生成草稿并保留来源快照，人工发布后成为正式知识 |
 | 六 · 智能体及权限治理 | 用户与领域授权、API Token、MCP 工具测试、知识审核、反馈与审计 | 访问遵循调用者权限。业务对象只读，智能体新增知识进入草稿，正式版由人工发布 |
 | 六 · 多数据源增强 | 连接测试、只读连接池、按库选表、属性与关系映射、注释同步 | 按业务键跨库合并，REST 和 MCP 共用数据源、Schema 与表授权 |
-| 七 · LLM 模型管理与智能建模 | 多模型、默认选择、连接测试、按需求或选表生成对象、属性与关系 | 校验后自动保存增量草稿，人工核对与发布 |
+| 七 · LLM 模型管理与智能建模 | 对话与向量模型分别管理默认值、连接测试、维度校验、按需求或选表生成对象、属性与关系 | 校验后自动保存增量草稿，人工核对与发布 |
 
 逻辑关系可用 `@<UUID>` 引用其他领域已发布的对象类型。跨领域引用用于表达语义，实例遍历仍需本领域的物理关系映射。负责人为说明信息，公理文本可保存和导出，当前没有推理引擎。Markdown 预览支持标题、粗体和列表等基础格式。
 
@@ -176,11 +176,22 @@ pnpm dev
 
 ### 配置模型
 
-1. 用系统管理员账号打开「系统管理 → 模型管理 → 新增模型」。模型管理和智能建模均限系统管理员，普通用户与 MCP Token 不能访问这两组接口。
-2. 输入中文显示名称、服务商提供的模型标识、OpenAI 兼容 API 根地址和 API Key。例如本机 vLLM 可填 `http://127.0.0.1:8000/v1` 和实际部署的模型标识。地址需从 **Spring Boot 服务所在机器** 可达，末尾无需加 `/chat/completions`。免鉴权的本地服务可用 `local` 作为占位密钥。远程地址请使用 HTTPS。
-3. 保存后点击「测试连接」。测试发送一条简短的对话请求，显示响应耗时。首个启用的模型自动成为默认模型，可按名称或标识搜索、切换默认模型、编辑、停用或删除。修改服务地址必须重新填写密钥，地址未变时留空保留原密钥。
+1. 用系统管理员账号打开「系统管理 → 模型管理 → 新增模型」，选择「对话模型」或「向量模型」。保存后类型固定。普通用户与 MCP Token 无法访问模型管理和智能建模接口。
+2. 填写显示名称、服务商提供的模型标识、OpenAI 兼容 API 根地址和 API Key。地址需从 **Spring Boot 服务所在机器** 可达，例如 `http://127.0.0.1:8000/v1`。服务端自动追加接口路径。免鉴权的本地服务可用 `local` 作为占位密钥。远程地址请使用 HTTPS。
+3. 向量模型可选填「期望维度」。例如本地部署的 `bge-small-zh-v1.5` 输出 512 维，可填 `512`。不确定时先留空，保存后点击「测试连接」查看实际维度。期望值只用于校验，不会修改模型输出或自动回填配置。
 
-![模型管理、默认模型和连接测试](docs/screenshots/model-management.png)
+![新增向量模型并填写期望维度](docs/screenshots/embedding-config.png)
+
+| 模型类型 | 测试接口 | 测试内容 |
+| --- | --- | --- |
+| 对话模型 | `/chat/completions` | 发送简短对话，检查回复并显示耗时 |
+| 向量模型 | `/embeddings` | 发送固定测试短句，检查向量非空、数值有效，显示耗时及实际维度。维度不匹配时提示期望值和实际值 |
+
+每类首个启用的模型自动成为该类默认模型。可按类型筛选、按名称或标识搜索，以及切换默认模型、编辑、停用或删除。修改服务地址必须重新填写密钥，地址未变时留空保留原密钥。
+
+**智能建模只使用已启用的对话模型。** 配置向量模型后，系统不会自动向量化已有知识，也不会改变统一检索的排序或发送业务数据。
+
+![对话与向量模型的独立默认值和连接测试](docs/screenshots/model-management.png)
 
 **配置与升级**　Flyway V17 在 H2 和 PostgreSQL 中创建 `oc_model_profile`。配置库保存模型配置和密钥密文，列表与编辑接口均不返回密钥。模型密钥与 JDBC 数据源密钥分开管理。
 
@@ -192,7 +203,7 @@ pnpm dev
 
 ### 生成、核对与发布
 
-选中或新建业务领域，打开「本体建模 → 智能建模」，选择启用的模型。可只填写业务描述，也可选择最多 20 张表。使用[本地演示](#本地演示)中的 `hr.people`、`hr.contact` 和 `hr.departments` 时，可输入以下需求。
+选中或新建业务领域，打开「本体建模 → 智能建模」，选择启用的对话模型。可只填写业务描述，也可选择最多 20 张表。使用[本地演示](#本地演示)中的 `hr.people`、`hr.contact` 和 `hr.departments` 时，可输入以下需求。
 
 > 建立员工与部门两个对象。按人员编号合并人员主表和联系方式表，映射姓名、邮箱、部门编号，再通过部门编号建立员工到部门的所属关系。
 
@@ -211,7 +222,7 @@ pnpm dev
 
 ### 实现与测试
 
-模型配置移植自 [agent-graph 的模型管理模块](https://github.com/czhcc/agent-graph/tree/f5472de432ead7d5418b9a43cad82f186fa7ac4e/backend/app/src/main/java/com/czhcc/agentgraph/app)，复用了配置实体、版本控制、密钥加密、地址校验和[前端交互](https://github.com/czhcc/agent-graph/blob/f5472de432ead7d5418b9a43cad82f186fa7ac4e/frontend/src/ModelPanel.vue)。本工程使用 Java 21 HTTP 客户端调用非流式 Chat Completions，无需启动 agent-graph。[AiModeling](backend/src/main/java/io/ontologycatalog/AiModeling.java) 负责组织上下文和校验响应，[AiDraft](backend/src/main/java/io/ontologycatalog/AiDraft.java) 合并增量，复用原有映射校验和领域草稿事务。
+模型配置移植自 [agent-graph 的模型管理模块](https://github.com/czhcc/agent-graph/tree/f5472de432ead7d5418b9a43cad82f186fa7ac4e/backend/app/src/main/java/com/czhcc/agentgraph/app)，复用了配置实体、版本控制、密钥加密、地址校验和[前端交互](https://github.com/czhcc/agent-graph/blob/f5472de432ead7d5418b9a43cad82f186fa7ac4e/frontend/src/ModelPanel.vue)。本工程使用 [Java 21 HTTP 客户端](backend/src/main/java/io/ontologycatalog/OpenAiClient.java) 调用非流式 Chat Completions 和 Embeddings，无需启动 agent-graph。[AiModeling](backend/src/main/java/io/ontologycatalog/AiModeling.java) 负责组织上下文和校验响应，[AiDraft](backend/src/main/java/io/ontologycatalog/AiDraft.java) 合并增量，复用原有映射校验和领域草稿事务。
 
 在已加载 `demo/init.sql` 的独立测试实例上运行以下命令。脚本会新增测试领域、账号或模型，并改变默认模型选择，请勿在生产环境运行。通过 `OC_TEST_URL` 指定服务地址，缺省为 `http://127.0.0.1:8080`。需要 Python、httpx、Playwright 与 Chromium。
 
@@ -220,7 +231,7 @@ python3 demo/ai.py
 python3 demo/ai_browser.py
 ```
 
-接口测试使用本地模拟服务，覆盖权限、密钥留空更新、停用、版本冲突、异常回复、发送范围、重复生成、草稿隔离与真实 JDBC 查询。浏览器测试从新建领域开始，覆盖模型管理、选表、刷新恢复、手动发布和关系遍历。设置 `OC_SHOTS` 可保存三个工作台截图。详见[第七阶段验收记录](docs/stage-07-acceptance.md)。
+接口测试使用本地模拟服务，覆盖权限、密钥留空更新、停用、版本冲突、异常回复、发送范围、重复生成、草稿隔离与真实 JDBC 查询。浏览器测试从新建领域开始，覆盖模型管理、向量维度与类型隔离、选表、刷新恢复、手动发布和关系遍历。设置 `OC_SHOTS` 可保存四张工作台截图。详见[第七阶段验收记录](docs/stage-07-acceptance.md)。
 
 ## 本体 MCP 服务与权限治理
 
@@ -651,9 +662,9 @@ curl -fsS -b "$COOKIE" http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 | 方法与路径 | 用途 |
 | --- | --- |
 | GET、POST、DELETE /session | 当前会话、用户名密码登录、退出。30 分钟无操作后过期 |
-| GET、POST /models | 列出或创建模型。写入 name、modelName、baseUrl、apiKey、enabled 和 preferred |
+| GET、POST /models | 列出或创建模型。写入 name、modelName、baseUrl、apiKey、enabled、preferred 和 modelType（CHAT 或 EMBEDDING，省略默认 CHAT）。仅向量模型可填正整数 dimensions |
 | POST /models/{id} | 编辑模型或更改启用、默认状态，附带 expectedVersion |
-| POST /models/{id}/test | 发送测试消息，成功返回 elapsedMs |
+| POST /models/{id}/test | 成功返回 elapsedMs，向量模型另返回实际 dimensions，不返回向量内容 |
 | POST /models/{id}/delete | 按 expectedVersion 删除配置及密钥，不影响本体版本 |
 | POST /domains/{domain}/generation/ai-draft?expected=N | 传 modelId、modelVersion、instruction、tables、includeComments，返回 snapshot、changes、warnings、modelName。省略 modelId 时使用默认模型。无自动发布选项 |
 | GET、POST /governance/users | 用户列表、创建或编辑账号 |

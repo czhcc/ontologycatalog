@@ -20,7 +20,7 @@ import {
   ArrowRight,
 } from "@element-plus/icons-vue";
 import { request } from "./api";
-import { listModels, type ModelProfile } from "./models";
+import { chatModels, listModels, type ModelProfile } from "./models";
 import {
   base,
   revision,
@@ -79,7 +79,7 @@ async function reload() {
   error.value = "";
   warning.value = "";
   try {
-    profiles.value = (await listModels()).filter((m) => m.enabled);
+    profiles.value = chatModels(await listModels());
     modelId.value = profiles.value.find((m) => m.preferred)?.id ?? "";
   } catch (e) {
     error.value = (e as Error).message;
@@ -175,7 +175,7 @@ async function generate() {
     </template>
     <article v-else-if="!loading && !profiles.length">
       <ElEmpty
-        description="暂无启用的模型。可添加 OpenAI 兼容模型，或使用现有规则生成。"
+        description="暂无启用的对话模型。可添加 OpenAI 兼容对话模型，或使用现有规则生成。"
         ><ElButton @click="navigate(8)">本体生成</ElButton
         ><ElButton type="primary" @click="navigate(24)"
           >配置模型</ElButton

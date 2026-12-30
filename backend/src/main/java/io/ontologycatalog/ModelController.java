@@ -14,11 +14,11 @@ class ModelController {
   record Delete(Long expectedVersion) {}
 
   private final ModelCatalog models;
-  private final ChatClient chat;
+  private final OpenAiClient client;
 
-  ModelController(ModelCatalog models, ChatClient chat) {
+  ModelController(ModelCatalog models, OpenAiClient client) {
     this.models = models;
-    this.chat = chat;
+    this.client = client;
   }
 
   @GetMapping
@@ -45,9 +45,17 @@ class ModelController {
 
   @PostMapping("/{id}/test")
   Map<String, Long> test(@PathVariable UUID id) {
-    var selected = models.resolve(id);
+    var selected = models.resolveForTest(id);
     long start = System.nanoTime();
-    chat.complete(selected, "Reply with OK only.", "ping");
+    if (selected.profile().modelType() == ModelProfile.Type.EMBEDDING) {
+      int dimensions = client.testEmbedding(selected);
+      return Map.of(
+          "elapsedMs",
+          Duration.ofNanos(System.nanoTime() - start).toMillis(),
+          "dimensions",
+          (long) dimensions);
+    }
+    client.complete(selected, "Reply with OK only.", "ping");
     return Map.of("elapsedMs", Duration.ofNanos(System.nanoTime() - start).toMillis());
   }
 }

@@ -8,6 +8,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -15,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
  * errors.
  */
 @Component
-final class ChatClient {
+final class OpenAiClient {
   private final HttpClient http =
       HttpClient.newBuilder()
           .connectTimeout(Duration.ofSeconds(10))
@@ -25,26 +26,54 @@ final class ChatClient {
   private final Duration timeout;
   private static final int MAX_RESPONSE = 1024 * 1024;
 
-  ChatClient(ObjectMapper json, @Value("${oc.model-timeout-seconds}") int seconds) {
+  OpenAiClient(ObjectMapper json, @Value("${oc.model-timeout-seconds}") int seconds) {
     this.json = json;
     timeout = Duration.ofSeconds(Math.clamp(seconds, 1, 600));
   }
 
   String complete(ModelCatalog.Selection selected, String system, String input) {
-    var profile = selected.profile();
+    Model.require(selected.profile().modelType() == ModelProfile.Type.CHAT, "智能建模需要对话模型");
     var body =
         Map.of(
             "model",
-            profile.modelName(),
+            selected.profile().modelName(),
             "stream",
             false,
             "messages",
             List.of(
                 Map.of("role", "system", "content", system),
                 Map.of("role", "user", "content", input)));
+    var content = post(selected, "/chat/completions", body).at("/choices/0/message/content");
+    if (!content.isString() || content.asString().isBlank()) throw failure("未收到有效的模型回复");
+    return content.asString().strip();
+  }
+
+  int testEmbedding(ModelCatalog.Selection selected) {
+    var profile = selected.profile();
+    Model.require(profile.modelType() == ModelProfile.Type.EMBEDDING, "需要向量模型");
+    var result =
+        post(
+            selected,
+            "/embeddings",
+            Map.of("model", profile.modelName(), "input", "向量模型连接测试", "encoding_format", "float"));
+    return validateEmbedding(result, profile.dimensions());
+  }
+
+  static int validateEmbedding(JsonNode result, Integer expected) {
+    var vector = result.at("/data/0/embedding");
+    if (!vector.isArray() || vector.isEmpty()) throw failure("未收到有效的向量数组");
+    for (var value : vector) {
+      if (!value.isNumber() || !Double.isFinite(value.asDouble())) throw failure("向量包含无效数值");
+    }
+    if (expected != null && expected != vector.size())
+      throw failure("向量维度不匹配，期望 " + expected + " 维，实际 " + vector.size() + " 维");
+    return vector.size();
+  }
+
+  private JsonNode post(ModelCatalog.Selection selected, String path, Object body) {
     try {
       var request =
-          HttpRequest.newBuilder(URI.create(profile.baseUrl() + "/chat/completions"))
+          HttpRequest.newBuilder(URI.create(selected.profile().baseUrl() + path))
               .timeout(timeout)
               .header("Content-Type", "application/json")
               .header("Authorization", "Bearer " + selected.key())
@@ -67,9 +96,7 @@ final class ChatClient {
                 });
         var bytes = read.get(timeout.toNanos() - (System.nanoTime() - start), TimeUnit.NANOSECONDS);
         if (bytes.length > MAX_RESPONSE) throw failure("模型回复超过 1 MiB，请减少选表数量");
-        var content = json.readTree(bytes).at("/choices/0/message/content");
-        if (!content.isString() || content.asString().isBlank()) throw failure("未收到有效的模型回复");
-        return content.asString().strip();
+        return json.readTree(bytes);
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

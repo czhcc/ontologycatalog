@@ -37,6 +37,15 @@ def provider():
 
         def do_POST(self):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/v1/embeddings":
+                assert self.headers["Authorization"] == "Bearer " + state["key"]
+                assert data == dict(model="test-vector", input="向量模型连接测试", encoding_format="float")
+                body = json.dumps({"data": [{"embedding": state.get("vector", [0.5, -0.25, 0.0])}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             assert self.path == "/v1/chat/completions"
             assert self.headers["Authorization"] == "Bearer " + state["key"]
             assert not data["stream"] and data["model"] == "test-chat"
@@ -105,7 +114,7 @@ def run(state):
     call(generation+"1", query, 400)
     profile = call(target, dict(changed, expectedVersion=off["version"]))
     call(target+"/test", {})
-    assert len([m for m in call("models") if m["preferred"]]) == 1
+    assert len([m for m in call("models") if m["preferred"] and m["modelType"] == "CHAT"]) == 1
     print("PASS model CRUD, URL checks, encrypted key reuse, default, disable and version control")
     username, password = "u"+token, uuid4().hex
     call("governance/users", dict(username=username, displayName=username, enabled=True, password=password, role="VIEWER"))
@@ -116,6 +125,35 @@ def run(state):
     call(generation+"1", dict(query, tables=["hr.not_here"]), 400)
     call(generation+"1", dict(query, tables=[], instruction=""), 400)
     assert state["calls"] == ["ping", "ping"]
+    assert profile["modelType"] == "CHAT" and profile["dimensions"] is None
+    vector = dict(config, name="embedding-"+token, modelType="EMBEDDING", modelName="test-vector")
+    call("models", dict(vector, dimensions=-1), 400)
+    call("models", dict(vector, baseUrl=state["base"]+"/embeddings"), 400)
+    call("models", dict(vector, modelType="CHAT", dimensions=3), 400)
+    embedding = call("models", vector, 201)
+    ep = "models/"+embedding["id"]
+    assert call(ep+"/test", {})["dimensions"] == 3
+    call(ep+"/test", {}, 403, client=viewer)
+    call(generation+"1", dict(query, modelId=embedding["id"]), 400)
+    assert state["calls"] == ["ping", "ping"]
+    edit = dict(vector, apiKey="", expectedVersion=embedding["version"], dimensions=512)
+    call(ep, dict(edit, modelType="CHAT", dimensions=None), 400)
+    mismatch = call(ep, edit)
+    assert "实际 3 维" in call(ep+"/test", {}, 502)["message"]
+    changed_vector = call(ep, dict(edit, expectedVersion=mismatch["version"], dimensions=3))
+    assert call(ep+"/test", {})["dimensions"] == 3
+    for invalid in [[], None, [0, "bad", 1]]:
+        state["vector"] = invalid
+        call(ep+"/test", {}, 502)
+    other = call("models", dict(vector, name="other-"+token), 201)
+    defaults = [m for m in call("models") if m["preferred"]]
+    assert len(defaults)==2 and {m["id"] for m in defaults} == {profile["id"],other["id"]}
+    call(ep+"/delete", dict(expectedVersion=changed_vector["version"]), 409)
+    for m in call("models"):
+        if m["id"] in (embedding["id"],other["id"]):
+            call("models/"+m["id"]+"/delete", dict(expectedVersion=m["version"]))
+    assert call(path) == base
+    print("PASS embeddings, vector validation, defaults per type, permissions and chat isolation")
     print("PASS permission checks and preflight validation before any metadata leaves the server")
     for bad, status in [(None, 502), ("invalid", 502), (dict(proposal, publish=True), 502),
                         (dict(objects=[], links=[]), 400), (dict(objects=[], links=proposal["links"]), 400)]:

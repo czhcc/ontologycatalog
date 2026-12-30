@@ -21,6 +21,17 @@ class ModelProfile {
   @Column(columnDefinition = "text")
   String encryptedKey;
 
+  enum Type {
+    CHAT,
+    EMBEDDING
+  }
+
+  @Enumerated(EnumType.STRING)
+  @org.hibernate.annotations.JdbcTypeCode(java.sql.Types.VARCHAR)
+  @Column(length = 16, nullable = false)
+  Type modelType = Type.CHAT;
+
+  Integer dimensions;
   boolean enabled;
   boolean preferred;
   @Version long version;

@@ -5,6 +5,11 @@ import {
   ElButton,
   ElEmpty,
   ElInput,
+  ElInputNumber,
+  ElSelect,
+  ElOption,
+  ElRadioGroup,
+  ElRadioButton,
   ElTag,
   ElDialog,
   ElCheckbox,
@@ -16,6 +21,8 @@ import { Plus, Search, Cpu, Connection } from "@element-plus/icons-vue";
 import { confirmAction, model, navigate } from "./workspace";
 import {
   listModels,
+  modelTypes,
+  type ModelType,
   saveModel,
   deleteModel,
   testModel,
@@ -26,15 +33,18 @@ const models = ref<ModelProfile[]>([]),
   original = ref<ModelProfile>(),
   edit = ref(draft()),
   query = ref(""),
+  filter = ref<ModelType | "">(""),
   open = ref(false),
   busy = ref(false),
   testing = ref(""),
   error = ref("");
 const results = computed(() =>
-  models.value.filter((m) =>
-    [m.name, m.modelName].some((v) =>
-      v.toLowerCase().includes(query.value.trim().toLowerCase()),
-    ),
+  models.value.filter(
+    (m) =>
+      (!filter.value || m.modelType === filter.value) &&
+      [m.name, m.modelName].some((v) =>
+        v.toLowerCase().includes(query.value.trim().toLowerCase()),
+      ),
   ),
 );
 const needsKey = computed(
@@ -61,7 +71,7 @@ async function perform(work: () => Promise<void>) {
 }
 function start(item?: ModelProfile) {
   original.value = item;
-  edit.value = draft(item);
+  edit.value = draft(item, filter.value || "CHAT");
   error.value = "";
   open.value = true;
 }
@@ -71,6 +81,7 @@ function save() {
     delete checks.value[saved.id];
     open.value = false;
     query.value = "";
+    if (filter.value) filter.value = saved.modelType;
     ElMessage.success("已保存「" + saved.name + "」");
     await reload();
   });
@@ -79,7 +90,7 @@ async function toggle(item: ModelProfile) {
   if (
     item.enabled &&
     !(await confirmAction(
-      "停用「" + item.name + "」后，智能建模将无法使用它。",
+      "确认停用" + modelTypes[item.modelType] + "「" + item.name + "」？",
       "确认停用",
     ))
   )
@@ -116,7 +127,11 @@ function test(item: ModelProfile) {
     testing.value = item.id;
     delete checks.value[item.id];
     const r = await testModel(item.id);
-    checks.value[item.id] = "连接成功 · " + r.elapsedMs + " ms";
+    checks.value[item.id] =
+      "连接成功 · " +
+      r.elapsedMs +
+      " ms" +
+      (r.dimensions ? " · " + r.dimensions + " 维" : "");
   });
 }
 onMounted(() => perform(reload));
@@ -134,11 +149,25 @@ onMounted(() => perform(reload));
         <h2>OpenAI 兼容模型</h2>
         <small
           >已启用 {{ models.filter((m) => m.enabled).length }} /
-          {{ models.length }} 个模型 · 首个启用的模型自动设为默认</small
+          {{ models.length }} 个模型 · 对话与向量模型分别设置默认值</small
         >
       </div>
-      <ElInput
+      <ElSelect
         class="push"
+        style="width: 150px"
+        v-model="filter"
+        aria-label="按模型类型筛选"
+        placeholder="全部类型"
+        clearable
+      >
+        <ElOption
+          v-for="(label, kind) in modelTypes"
+          :key="kind"
+          :value="kind"
+          :label="label"
+        />
+      </ElSelect>
+      <ElInput
         style="max-width: 300px"
         v-model="query"
         clearable
@@ -157,7 +186,7 @@ onMounted(() => perform(reload));
       :description="
         models.length
           ? '没有匹配的模型'
-          : '还没有模型。添加后可测试连接并用于智能建模。'
+          : '还没有模型。可添加对话模型或向量模型。'
       "
     />
     <div class="profiles">
@@ -171,7 +200,15 @@ onMounted(() => perform(reload));
           }}</ElTag>
         </div>
         <div>
-          <code>{{ m.modelName }}</code>
+          <div class="row">
+            <ElTag :type="m.modelType === 'CHAT' ? 'info' : 'primary'">{{
+              modelTypes[m.modelType]
+            }}</ElTag>
+            <code>{{ m.modelName }}</code
+            ><small v-if="m.modelType === 'EMBEDDING'">{{
+              m.dimensions ? "期望 " + m.dimensions + " 维" : "测试时检测维度"
+            }}</small>
+          </div>
           <div class="url">{{ m.baseUrl }}</div>
         </div>
         <div class="row">
@@ -183,7 +220,9 @@ onMounted(() => perform(reload));
             >测试连接</ElButton
           ><small class="ok">{{ checks[m.id] }}</small>
           <ElButton
-            v-if="model.domain && m.enabled && m.preferred"
+            v-if="
+              model.domain && m.modelType === 'CHAT' && m.enabled && m.preferred
+            "
             class="push"
             type="primary"
             link
@@ -222,6 +261,7 @@ onMounted(() => perform(reload));
     v-model="open"
     :title="original ? '编辑模型' : '新增模型'"
     width="min(560px, 92vw)"
+    top="5vh"
     :close-on-click-modal="false"
     :show-close="!busy"
     :close-on-press-escape="!busy"
@@ -232,11 +272,29 @@ onMounted(() => perform(reload));
   >
     <form autocomplete="off" class="stack" @submit.prevent="save">
       <ElAlert v-if="error" type="error" :title="error" :closable="false" />
+      <div class="row">
+        <strong>模型类型</strong
+        ><ElRadioGroup
+          v-model="edit.modelType"
+          aria-label="模型类型"
+          :disabled="!!original"
+          @change="edit.dimensions = undefined"
+        >
+          <ElRadioButton
+            v-for="(label, kind) in modelTypes"
+            :key="kind"
+            :value="kind"
+            >{{ label }}</ElRadioButton
+          ></ElRadioGroup
+        >
+      </div>
       <label
         >显示名称<ElInput
           v-model.trim="edit.name"
           maxlength="80"
-          placeholder="例如 本地千问"
+          :placeholder="
+            edit.modelType === 'CHAT' ? '例如 本地千问' : '例如 中文向量模型'
+          "
       /></label>
       <label
         >模型标识<ElInput
@@ -250,9 +308,27 @@ onMounted(() => perform(reload));
           maxlength="512"
           placeholder="https://api.example.com/v1"
         /><small
-          >填入 API 根地址，包含版本路径，省略 /chat/completions。</small
+          >填入 API 根地址，包含版本路径，省略
+          {{
+            edit.modelType === "CHAT" ? "/chat/completions" : "/embeddings"
+          }}。</small
         ></label
       >
+      <div v-if="edit.modelType === 'EMBEDDING'" class="dimension">
+        <div class="row">
+          <strong>期望维度（可选）</strong
+          ><ElInputNumber
+            v-model="edit.dimensions"
+            aria-label="期望维度"
+            :min="1"
+            :max="2147483647"
+            :precision="0"
+            :controls="false"
+            placeholder="自动检测"
+          />
+        </div>
+        <small>测试时校验返回的向量长度，不改变模型的输出维度。</small>
+      </div>
       <ElAlert
         v-if="edit.baseUrl.startsWith('http:')"
         type="warning"

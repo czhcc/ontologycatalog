@@ -116,9 +116,9 @@ class Api {
 
 @RestControllerAdvice
 class ApiErrors {
-  @ExceptionHandler(ChatClient.Failure.class)
+  @ExceptionHandler(OpenAiClient.Failure.class)
   @ResponseStatus(HttpStatus.BAD_GATEWAY)
-  Map<String, String> modelFailure(ChatClient.Failure e) {
+  Map<String, String> modelFailure(OpenAiClient.Failure e) {
     return Map.of("message", e.getMessage());
   }
 

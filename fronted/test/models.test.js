@@ -1,9 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { draft, saveModel, deleteModel, testModel } from "../src/models.ts";
+import {
+  chatModels,
+  draft,
+  saveModel,
+  deleteModel,
+  testModel,
+} from "../src/models.ts";
 
 const profile = {
   id: "123",
+  modelType: "CHAT",
   modelName: "test-chat",
   name: "建模助手",
   enabled: true,
@@ -37,4 +44,21 @@ test("edit and delete send expected version, connection test sends no credential
     ["/api/models/123/test", "POST", undefined],
     ["/api/models/123/delete", "POST", JSON.stringify({ expectedVersion: 0 })],
   ]);
+});
+
+test("embedding profiles preserve dimensions and cannot enter the chat selector", () => {
+  const vector = {
+    ...profile,
+    id: "456",
+    modelType: "EMBEDDING",
+    dimensions: 512,
+  };
+  assert.equal(draft().modelType, "CHAT");
+  assert.equal(draft(undefined, "EMBEDDING").modelType, "EMBEDDING");
+  assert.equal(draft(vector).dimensions, 512);
+  assert.equal(draft(vector).modelType, "EMBEDDING");
+  assert.deepEqual(
+    chatModels([vector, { ...profile, enabled: false }, profile]),
+    [profile],
+  );
 });

@@ -11,7 +11,7 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/api/domains/{domain}/generation")
 class AiModeling {
   private final ModelCatalog profiles;
-  private final ChatClient chat;
+  private final OpenAiClient chat;
   private final GenerationMetadata metadata;
   private final Catalog catalog;
   private final MappingValidator validator;
@@ -19,7 +19,7 @@ class AiModeling {
 
   AiModeling(
       ModelCatalog profiles,
-      ChatClient chat,
+      OpenAiClient chat,
       GenerationMetadata metadata,
       Catalog catalog,
       MappingValidator validator,
@@ -97,7 +97,7 @@ class AiModeling {
             ? List.<GenerationMetadata.Table>of()
             : metadata.read().stream().filter(t -> names.contains(t.table())).toList();
     require(selected.size() == names.size(), "选中的表不可用，请重新选择");
-    var profile = profiles.resolve(input.modelId());
+    var profile = profiles.resolve(input.modelId(), ModelProfile.Type.CHAT);
     if (input.modelVersion() != null && input.modelVersion() != profile.profile().version())
       throw new Catalog.Conflict();
     validator.check(model);
@@ -120,7 +120,7 @@ class AiModeling {
           .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
           .readValue(content);
     } catch (RuntimeException malformed) {
-      throw ChatClient.failure("模型回复不符合建模 JSON 结构，未保存，请调整需求或更换模型");
+      throw OpenAiClient.failure("模型回复不符合建模 JSON 结构，未保存，请调整需求或更换模型");
     }
   }
 
