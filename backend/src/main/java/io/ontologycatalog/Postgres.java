@@ -154,6 +154,15 @@ final class Postgres implements FieldCatalog {
     return session(code(path)).text(name);
   }
 
+  List<List<String>> sample(String path, List<String> columns, int limit) {
+    return reading(
+        () -> {
+          var s = session(code(path));
+          if (!(s instanceof JdbcReader reader)) throw Model.invalid("当前驱动不支持数据画像");
+          return reader.sample(path.substring(path.indexOf(':') + 1), columns, limit);
+        });
+  }
+
   String table(String path) {
     return reading(() -> session(code(path)).table(path.substring(path.indexOf(':') + 1)));
   }

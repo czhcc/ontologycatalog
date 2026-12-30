@@ -17,16 +17,23 @@ class GenerationApi {
   private final Catalog catalog;
   private final MappingValidator validator;
   private final ObjectMapper json;
+  private final SemanticJobs jobs;
 
   GenerationApi(
-      GenerationMetadata metadata, Catalog catalog, MappingValidator validator, ObjectMapper json) {
+      GenerationMetadata metadata,
+      Catalog catalog,
+      MappingValidator validator,
+      ObjectMapper json,
+      SemanticJobs jobs) {
+    this.jobs = jobs;
     this.metadata = metadata;
     this.catalog = catalog;
     this.validator = validator;
     this.json = json;
   }
 
-  record Input(List<Plan> plans, String token, String subtitle, String description) {}
+  record Input(
+      List<Plan> plans, String token, String subtitle, String description, UUID semanticJob) {}
 
   record Result(GenerationDraft.Preview preview, String token) {}
 
@@ -69,6 +76,17 @@ class GenerationApi {
       @PathVariable String domain, @RequestParam long expected, @RequestBody Input input) {
     Model original = base(domain, expected, input);
     var tables = metadata.read();
+    if (input.semanticJob() != null) {
+      var job = jobs.get(domain, input.semanticJob());
+      require(Set.of("DONE", "PARTIAL").contains(job.status()), "请载入已完成的编译任务");
+      if (job.state().revision != expected) throw new Catalog.Conflict();
+      require(tables.containsAll(job.state().schema), "源表结构已变化，请重新编译");
+      require(
+          input.plans() != null
+              && input.plans().stream()
+                  .allMatch(p -> p != null && job.state().terms.containsKey(p.table())),
+          "生成方案包含任务之外的数据表");
+    }
     var draft = GenerationDraft.build(original, tables, input.plans());
     validator.check(draft.model());
     // Bind confirmation to this base revision, result, and selected physical schema.

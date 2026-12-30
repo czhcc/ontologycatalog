@@ -32,6 +32,20 @@ final class OpenAiClient {
   }
 
   String complete(ModelCatalog.Selection selected, String system, String input) {
+    return complete(selected, system, input, new Usage());
+  }
+
+  static final class Usage {
+    long tokens;
+    int calls;
+
+    void record(JsonNode r) {
+      calls++;
+      tokens += r.at("/usage/total_tokens").asLong(0);
+    }
+  }
+
+  String complete(ModelCatalog.Selection selected, String system, String input, Usage usage) {
     Model.require(selected.profile().modelType() == ModelProfile.Type.CHAT, "智能建模需要对话模型");
     var body =
         Map.of(
@@ -43,7 +57,9 @@ final class OpenAiClient {
             List.of(
                 Map.of("role", "system", "content", system),
                 Map.of("role", "user", "content", input)));
-    var content = post(selected, "/chat/completions", body).at("/choices/0/message/content");
+    var reply = post(selected, "/chat/completions", body);
+    usage.record(reply);
+    var content = reply.at("/choices/0/message/content");
     if (!content.isString() || content.asString().isBlank()) throw failure("未收到有效的模型回复");
     return content.asString().strip();
   }
@@ -68,6 +84,39 @@ final class OpenAiClient {
     if (expected != null && expected != vector.size())
       throw failure("向量维度不匹配，期望 " + expected + " 维，实际 " + vector.size() + " 维");
     return vector.size();
+  }
+
+  List<double[]> embeddings(ModelCatalog.Selection selected, List<String> input, Usage usage) {
+    var p = selected.profile();
+    Model.require(p.modelType() == ModelProfile.Type.EMBEDDING, "需要向量模型");
+    var response =
+        post(
+            selected,
+            "/embeddings",
+            Map.of("model", p.modelName(), "input", input, "encoding_format", "float"));
+    usage.record(response);
+    var rows = response.path("data");
+    if (!rows.isArray() || rows.size() != input.size()) throw failure("向量数量不匹配");
+    int n = validateEmbedding(response, p.dimensions());
+    double[][] result = new double[input.size()][];
+    for (int i = 0; i < rows.size(); i++) {
+      var row = rows.get(i);
+      int k = row.path("index").asInt(i);
+      var v = row.path("embedding");
+      if (k < 0 || k >= rows.size() || result[k] != null || !v.isArray() || v.size() != n)
+        throw failure("向量顺序或维度无效");
+      double[] data = new double[n];
+      double norm = 0;
+      for (int j = 0; j < n; j++) {
+        if (!v.get(j).isNumber()) throw failure("向量值无效");
+        data[j] = v.get(j).asDouble();
+        norm += data[j] * data[j];
+      }
+      if (!Double.isFinite(norm) || norm == 0) throw failure("向量长度无效");
+      for (int j = 0; j < n; j++) data[j] /= Math.sqrt(norm);
+      result[k] = data;
+    }
+    return Arrays.asList(result);
   }
 
   private JsonNode post(ModelCatalog.Selection selected, String path, Object body) {

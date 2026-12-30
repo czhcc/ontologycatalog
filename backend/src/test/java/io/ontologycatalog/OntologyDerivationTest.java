@@ -75,7 +75,8 @@ class OntologyDerivationTest {
             p.link(),
             p.columns(),
             p.confidence(),
-            p.reason()));
+            p.reason(),
+            p.details()));
     assertThrows(IllegalArgumentException.class, () -> GenerationDraft.build(empty, tables, plans));
     assertNull(
         analyze(List.of(child, tables.getLast()), empty).getFirst().columns().getLast().target());

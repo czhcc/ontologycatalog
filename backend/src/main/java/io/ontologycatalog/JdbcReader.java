@@ -98,6 +98,22 @@ class JdbcReader implements BusinessAdapter.Session {
     return identifier(path.substring(0, dot)) + "." + identifier(path.substring(dot + 1));
   }
 
+  List<List<String>> sample(String path, List<String> columns, int limit) {
+    var projection = String.join(",", columns.stream().map(this::identifier).toList());
+    String statement = "select " + projection + " from " + table(path);
+    return sql.query(
+        con -> {
+          var ps = con.prepareStatement(statement);
+          ps.setMaxRows(limit);
+          return ps;
+        },
+        (rs, i) -> {
+          var row = new ArrayList<String>();
+          for (int n = 1; n <= columns.size(); n++) row.add(rs.getString(n));
+          return row;
+        });
+  }
+
   public List<Map<String, Object>> query(String statement, Object... params) {
     return rows.queryForList(statement, params);
   }

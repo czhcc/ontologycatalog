@@ -64,7 +64,8 @@ final class GenerationDraft {
     for (Plan p : plans)
       if (p.role() != Role.SKIP && p.role() != Role.JOIN)
         for (FieldPlan f : p.columns())
-          if (f.enabled() && !p.key().equals(f.column())) draft.foreign(p, f);
+          if (p.role() != Role.LOGICAL && f.enabled() && !p.key().equals(f.column()))
+            draft.foreign(p, f);
     for (Plan p : plans)
       if ((p.role() == Role.JOIN || p.role() == Role.EDGE || p.role() == Role.EXISTING)
           && p.connect()) draft.association(p);
@@ -104,8 +105,11 @@ final class GenerationDraft {
       if (!p.connect()) warnings.add(path + " 未勾选中间表关系，已跳过");
       return;
     }
-    var key = t.field(p.key());
-    require(key.key(), "缺少可用的非空唯一键 " + path);
+    boolean logical = p.role() == Role.LOGICAL;
+    if (logical) {
+      require(!owners.containsKey(path), "已绑定的来源不能改为逻辑对象");
+      warnings.add(path + " 只生成逻辑对象，未绑定业务表，无法查询实例");
+    } else require(t.field(p.key()).key(), "缺少可用的非空唯一键 " + path);
     if (p.role() == Role.MERGE) return;
     if (owners.containsKey(path)) {
       var old = owner(path);
@@ -115,26 +119,35 @@ final class GenerationDraft {
     require(p.role() != Role.EXISTING, "未找到原对象 " + path);
     require(links.stream().noneMatch(l -> path.equals(l.table())), "该表已作为中间表使用 " + path);
     MappingValidator.api(p.name());
-    String keyName = field(p, p.key()).name();
+    String keyName = logical ? "objectId" : field(p, p.key()).name();
+    String title = keyName;
+    var details = p.details();
+    if (details != null && details.titleColumn() != null) {
+      for (var f : p.columns())
+        if (f.column().equals(details.titleColumn())
+            && f.include()
+            && t.field(f.column()).logical() != null) title = f.name();
+    }
     require(!MappingValidator.blank(keyName), "请指定主键属性名");
     var o =
         new ObjectType(
             p.name(),
             p.label(),
             keyName,
-            keyName,
-            new ArrayList<>(List.of(new Source(path, p.key()))),
+            title,
+            logical ? new ArrayList<>() : new ArrayList<>(List.of(new Source(path, p.key()))),
             new ArrayList<>(),
             null,
-            description(t.comment()));
+            description(details == null ? t.comment() : details.description()));
     objects.add(o);
     owners.put(path, o);
-    changes.add(new Change("对象", o.name(), path + "." + p.key()));
+    changes.add(new Change("对象", o.name(), logical ? "逻辑对象" : path + "." + p.key()));
   }
 
   private void merge(Plan p) {
     require(!p.table().equals(p.mergeInto()), "不能合并到自身");
     ObjectType obj = owner(p.mergeInto());
+    require(!obj.sources().isEmpty(), "不能合并到逻辑对象");
     if (owners.containsKey(p.table())) {
       require(
           owner(p.table()) == obj && obj.sources().contains(new Source(p.table(), p.key())),
@@ -150,7 +163,7 @@ final class GenerationDraft {
   private void properties(Plan p) {
     var obj = owner(p.table());
     for (var f : p.columns()) {
-      if (f.column().equals(p.key())) continue;
+      if (p.role() != Role.LOGICAL && f.column().equals(p.key())) continue;
       Column c = table(p.table()).field(f.column());
       if (c.logical() == null) {
         warnings.add("跳过不支持的类型 " + p.table() + "." + c.column() + " (" + c.type() + ")");
@@ -164,10 +177,13 @@ final class GenerationDraft {
                   f.name(),
                   f.label(),
                   c.logical(),
-                  p.table(),
-                  c.column(),
+                  p.role() == Role.LOGICAL ? null : p.table(),
+                  p.role() == Role.LOGICAL ? null : c.column(),
                   null,
-                  description(c.comment())));
+                  description(
+                      p.details() == null || p.details().descriptions() == null
+                          ? c.comment()
+                          : p.details().descriptions().get(c.column()))));
       changes.add(new Change("属性", obj.name() + "." + f.name(), p.table() + "." + c.column()));
     }
   }

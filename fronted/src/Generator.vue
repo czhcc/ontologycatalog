@@ -51,6 +51,7 @@ import {
 } from "./generation";
 import { caption } from "./model";
 import Picker from "./Picker.vue";
+import SemanticPanel from "./SemanticPanel.vue";
 import GenerationPreview from "./GenerationPreview.vue";
 const steps = ["选择数据表", "确认对象", "属性映射", "关系映射", "预览与保存"];
 const step = ref(0),
@@ -140,7 +141,9 @@ function columns(p: Plan) {
 }
 const id = (p: Plan, f: FieldPlan) => JSON.stringify([p.table, f.column]);
 const allFields = computed(() =>
-  objects.value.flatMap((p) => columns(p).map((f) => ({ p, f }))),
+  objects.value
+    .filter((p) => p.role !== "LOGICAL")
+    .flatMap((p) => columns(p).map((f) => ({ p, f }))),
 );
 const candidates = computed(() =>
   allFields.value.filter(
@@ -164,7 +167,24 @@ function assign(p: Plan, c: string, target: string) {
     f.enabled = !!target;
   }
 }
+const semanticJob = ref<string>();
+function loadSemantic(items: Plan[], jobId: string) {
+  semanticJob.value = jobId;
+  plans.value = items;
+  selected.value = items.map((p) => p.table);
+  result.value = undefined;
+  extra.value = [];
+  focus.value = "";
+  error.value = "";
+  step.value = 1;
+}
 function changeRole(p: Plan) {
+  if (p.role === "LOGICAL") {
+    p.key = "";
+    p.connect = false;
+    for (const f of p.columns) f.enabled = false;
+  }
+
   if (p.role === "MERGE" && !mergeOptions(p).includes(p.mergeInto))
     p.mergeInto = "";
   if (p.role === "JOIN" || p.role === "EDGE") {
@@ -194,6 +214,7 @@ function fetchTables() {
       tables.value.some((t) => t.table === p),
     );
     plans.value = [];
+    semanticJob.value = undefined;
   });
 }
 const path = (operation: string) =>
@@ -202,6 +223,7 @@ async function advance() {
   if (step.value === 0) {
     if (!selected.value.length) throw Error("请至少选择一张表");
     const same =
+      !plans.value.some((p) => p.details) &&
       plans.value.length &&
       plans.value.length === selected.value.length &&
       plans.value.every((p) => selected.value.includes(p.table));
@@ -229,13 +251,18 @@ async function advance() {
       )
         throw Error("表结构已变更，请刷新后重新选择");
       plans.value = analyzed;
+      semanticJob.value = undefined;
       extra.value = [];
       focus.value = "";
     }
   }
   if (step.value === 1) {
     for (const p of plans.value) {
-      if (isObject(p) && !keys(metadata(p.table)).includes(p.key))
+      if (
+        isObject(p) &&
+        p.role !== "LOGICAL" &&
+        !keys(metadata(p.table)).includes(p.key)
+      )
         throw Error(p.table + " 缺少可用键，请选择键、改为中间表或跳过");
       if (p.role === "MERGE" && !mergeOptions(p).includes(p.mergeInto))
         throw Error("请为 " + p.table + " 选择相同键类型的合并目标");
@@ -257,6 +284,7 @@ function generationInput() {
   const { subtitle, description } = model.value;
   return {
     plans: plans.value,
+    semanticJob: semanticJob.value,
     ...(revision.value ? {} : { subtitle, description }),
   };
 }
@@ -411,10 +439,8 @@ onMounted(fetchTables);
                   </td>
                   <td>{{ t.columns.length }}</td>
                   <td>
-                    <ElTag v-for="k in keys(t)" :key="k">{{ k }}</ElTag><small
-                      v-if="!keys(t).length"
-                      >无可用键</small
-                    >
+                    <ElTag v-for="k in keys(t)" :key="k">{{ k }}</ElTag
+                    ><small v-if="!keys(t).length">无可用键</small>
                   </td>
                   <td>{{ t.foreignKeys.length }}</td>
                   <td>{{ t.indexes.length }}</td>
@@ -480,7 +506,9 @@ onMounted(fetchTables);
             <small>调整表用途，合并来源时请核对主键业务含义。</small
             ><ElTag class="push"
               >{{
-                plans.filter((p) => ["OBJECT", "EDGE"].includes(p.role)).length
+                plans.filter((p) =>
+                  ["OBJECT", "EDGE", "LOGICAL"].includes(p.role),
+                ).length
               }}
               个新对象</ElTag
             >
@@ -501,6 +529,9 @@ onMounted(fetchTables);
                 <tr v-for="p in plans" :key="p.table">
                   <td>
                     <strong>{{ p.table }}</strong>
+                    <small class="col" v-if="p.details">{{
+                      p.details.description
+                    }}</small>
                   </td>
                   <td>
                     <Picker
@@ -513,7 +544,7 @@ onMounted(fetchTables);
                   </td>
                   <td>
                     <Picker
-                      v-if="isObject(p)"
+                      v-if="isObject(p) && p.role !== 'LOGICAL'"
                       v-model="p.key"
                       required
                       :disabled="p.role === 'EXISTING'"
@@ -548,7 +579,8 @@ onMounted(fetchTables);
                   <td>
                     <span class="level" :class="p.confidence">{{
                       confidence[p.confidence]
-                    }}</span>{{ p.reason }}
+                    }}</span
+                    >{{ p.reason }}
                   </td>
                 </tr>
               </tbody>
@@ -559,6 +591,24 @@ onMounted(fetchTables);
           <div class="row">
             <h2>按表选择属性</h2>
             <small>字段类型由业务库决定，保留已有映射与注释。</small>
+            <template
+              v-if="
+                current?.details &&
+                !['EXISTING', 'MERGE'].includes(current.role)
+              "
+            >
+              <small>标题属性</small
+              ><Picker
+                style="width: 145px"
+                v-model="current.details.titleColumn"
+                :options="
+                  current.columns
+                    .filter((c) => c.include)
+                    .map((c) => ({ value: c.column, label: c.label }))
+                "
+                placeholder="对象键"
+              />
+            </template>
             <ElSelect
               class="push"
               style="width: 240px"
@@ -580,7 +630,7 @@ onMounted(fetchTables);
                   <th>类型映射</th>
                   <th>属性名称</th>
                   <th>属性编码</th>
-                  <th>字段注释</th>
+                  <th>属性说明</th>
                 </tr>
               </thead>
               <tbody>
@@ -627,7 +677,13 @@ onMounted(fetchTables);
                         :disabled="!f.include || bound(current, f)"
                       /></td
                   ></template>
-                  <td>{{ column(current, f.column).comment || "—" }}</td>
+                  <td>
+                    {{
+                      current.details?.descriptions[f.column] ||
+                      column(current, f.column).comment ||
+                      "—"
+                    }}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -637,7 +693,7 @@ onMounted(fetchTables);
         <template v-if="step === 3">
           <div class="row">
             <h2>外键与引用</h2>
-            <small>仅真实外键默认选中。请核对命名推断与目标键。</small>
+            <small>请核对外键、语义推断与样本匹配情况。</small>
             <ElSelect
               v-if="manualOptions.length"
               class="push"
@@ -685,7 +741,8 @@ onMounted(fetchTables);
                   <td>
                     <span class="level" :class="f.confidence">{{
                       confidence[f.confidence]
-                    }}</span>{{ f.reason || "人工指定" }}
+                    }}</span
+                    >{{ f.reason || "人工指定" }}
                   </td>
                 </tr>
               </tbody>
@@ -751,7 +808,9 @@ onMounted(fetchTables);
           <small>{{
             step === 4
               ? "已有对象与关系不会被覆盖，保存后可继续编辑。"
-              : "候选仅在本页暂存，离开向导将丢弃本次选择。"
+              : step === 0
+                ? "按规则分析，或使用模型编译中文本体。"
+                : "向导内的调整请在离开前保存。"
           }}</small>
           <ElButton
             class="push"
@@ -774,15 +833,25 @@ onMounted(fetchTables);
               step === 0 ? "分析元数据" : step === 3 ? "校验并预览" : "下一步"
             }}<ElIcon><ArrowRight /></ElIcon
           ></ElButton>
+          <SemanticPanel
+            v-if="!step"
+            :key="base"
+            :selected="selected"
+            :tables="tables"
+            :has-plans="!!plans.length"
+            @use="loadSemantic"
+          />
           <ElButton
-            v-else-if="result?.preview.changes.length"
+            v-else-if="step === 4 && result?.preview.changes.length"
             type="primary"
             :loading="loading"
             :icon="MagicStick"
             @click="working(submit)"
             >保存生成草稿</ElButton
           >
-          <ElButton v-else @click="navigate(0)">返回对象类型</ElButton>
+          <ElButton v-else-if="step === 4" @click="navigate(0)"
+            >返回对象类型</ElButton
+          >
         </div>
       </article>
     </template>

@@ -44,6 +44,7 @@ export interface FieldPlan extends Suggestion {
 }
 export const roles = {
   OBJECT: "独立对象",
+  LOGICAL: "仅逻辑对象",
   MERGE: "合并来源",
   JOIN: "中间表",
   EDGE: "关系对象",
@@ -51,6 +52,11 @@ export const roles = {
   EXISTING: "沿用对象",
 };
 export interface Plan extends Suggestion {
+  details?: {
+    titleColumn: string;
+    description: string;
+    descriptions: Record<string, string>;
+  };
   table: string;
   name: string;
   label: string;
@@ -102,7 +108,7 @@ export function acceptSuggestions(
   compatible: (p: Plan, f: FieldPlan) => string[],
 ) {
   for (const p of plans) {
-    if (isObject(p))
+    if (isObject(p) && p.role !== "LOGICAL")
       for (const f of p.columns)
         if (
           f.column !== p.key &&

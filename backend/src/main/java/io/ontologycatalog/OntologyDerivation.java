@@ -10,6 +10,7 @@ import java.util.*;
 final class OntologyDerivation {
   enum Role {
     OBJECT,
+    LOGICAL,
     MERGE,
     JOIN,
     EDGE,
@@ -30,6 +31,8 @@ final class OntologyDerivation {
       String confidence,
       String reason) {}
 
+  record Details(String titleColumn, String description, Map<String, String> descriptions) {}
+
   record Plan(
       String table,
       Role role,
@@ -43,7 +46,8 @@ final class OntologyDerivation {
       Names link,
       List<FieldPlan> columns,
       String confidence,
-      String reason) {}
+      String reason,
+      Details details) {}
 
   private record Match(String table, String confidence, String reason) {}
 
@@ -328,7 +332,8 @@ final class OntologyDerivation {
               names(name + "_association", label + " association", directions),
               fields,
               confidence,
-              reason));
+              reason,
+              null));
     }
     return result;
   }

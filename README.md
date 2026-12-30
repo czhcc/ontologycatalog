@@ -1,6 +1,6 @@
 # Ontology Catalog
 
-支持[LLM 智能建模](#llm-模型管理与智能建模)和[多 JDBC 业务数据源与跨库对象映射](#多数据源管理与动态映射)。可从业务表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
+支持[本体语义编译](#本体语义编译)、[LLM 智能建模](#llm-模型管理与智能建模)和[多 JDBC 业务数据源与跨库对象映射](#多数据源管理与动态映射)。可从业务表[自动生成本体草稿](#从数据表生成本体)，也可以先定义领域、对象、属性、关系和知识页面，再按需绑定业务表进行实时查询。默认使用本地文件型 H2 保存配置，无需安装数据库即可建模。后端采用 Java 21、Spring Boot 4.0.6、Maven、Spring Data JPA、JDBC 和 Flyway。前端采用 **Vue 3、TypeScript、Element Plus**，支持 [pnpm 与 Vite 独立开发](#前端独立开发)，也可随 Spring Boot 单 JAR 运行。
 
 本项目从 [Unity Catalog 的 ontology 分支](https://github.com/unitycatalog/unitycatalog/tree/b71d00c6a4ce56a24d05c8c3d056de25d1f749cf) 移植本体相关代码，借鉴 Palantir Foundry 的对象类型、多数据源属性映射和关系类型概念。支持[知识采集与统一检索](#知识采集与统一检索)，可从 Markdown、CSV、JDBC 表与字段注释和外部 API 获取知识，审核后发布。外部智能体可以通过[本体 MCP 服务](#本体-mcp-服务与权限治理)使用 9 个受权限保护的工具。
 
@@ -27,7 +27,7 @@ java -jar backend/target/ontologycatalog-0.1.0-SNAPSHOT.jar
 
 [application.yml](backend/src/main/resources/application.yml) 默认启用 [application-local.yml](backend/src/main/resources/application-local.yml)，也可显式指定 `--spring.profiles.active=local`。H2 数据文件位于**启动进程的工作目录**下的 `data/ontologycatalog.mv.db`，重启请沿用同一目录。备份前先停止应用。H2 保存本体、版本、知识片段、来源快照、同步记录、索引、映射和标签。切换配置库不会自动复制两个库之间的内容。
 
-**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。V17 新增独立的 LLM 模型配置表。V18 增加模型类型与期望维度，原有模型自动归为对话模型，保留默认状态和密钥。
+**从旧版升级**时，原先使用默认 PostgreSQL 的用户请显式指定原来的 `OC_META_URL`、`OC_META_USER` 和 `OC_META_PASSWORD`，并保留业务连接设置。先备份原库。Flyway 保留了 PostgreSQL V1 至 V3 校验值，V2 按数据库方言加载，V4 新增工作台表。旧模型沿用原有页面 ID。第五阶段新增 V5 至 V8，V7 迁移原有检索词并分别约束页面和片段的引用，升级前应预留重建索引的空间。第六阶段使用 V9 至 V14 新建用户、授权、凭证、审核、日志及请求去重表，增加检索索引。初次启动将历史独立知识页归属初始管理员。V15 新增业务连接表和知识源的连接编码，已有采集配置默认指向原连接。V16 将原 PostgreSQL 主机、端口和库名合成为 JDBC URL，保留数据源编码、密码密文、权限、版本和表映射。V17 新增独立的 LLM 模型配置表。V18 增加模型类型与期望维度，原有模型自动归为对话模型，保留默认状态和密钥。V19 增加语义编译任务表。
 
 ## 业务名称与编码
 
@@ -167,6 +167,7 @@ pnpm dev
 | 六 · 智能体及权限治理 | 用户与领域授权、API Token、MCP 工具测试、知识审核、反馈与审计 | 访问遵循调用者权限。业务对象只读，智能体新增知识进入草稿，正式版由人工发布 |
 | 六 · 多数据源增强 | 连接测试、只读连接池、按库选表、属性与关系映射、注释同步 | 按业务键跨库合并，REST 和 MCP 共用数据源、Schema 与表授权 |
 | 七 · LLM 模型管理与智能建模 | 对话与向量模型分别管理默认值、连接测试、维度校验、按需求或选表生成对象、属性与关系 | 校验后自动保存增量草稿，人工核对与发布 |
+| 七 · 语义编译增强 | 选表后生成中文对象、英文编码、属性和跨表关系 | 后台任务支持画像、向量匹配、重试及载入原向导 |
 
 逻辑关系可用 `@<UUID>` 引用其他领域已发布的对象类型。跨领域引用用于表达语义，实例遍历仍需本领域的物理关系映射。负责人为说明信息，公理文本可保存和导出，当前没有推理引擎。Markdown 预览支持标题、粗体和列表等基础格式。
 
@@ -421,6 +422,59 @@ PY
 ```
 
 单批 1 至 1000 条。结果按请求顺序返回 CREATED、REPLACED、UNCHANGED、STALE、FAILED 或 NOT_ATTEMPTED。时间预算默认为 8 秒，未处理的项可在同一任务重发，修复错误时沿用外部标识。所有批次处理完成后调用 finish。可通过 `oc.sync.merge-budget` 和 `oc.sync.fail-safe-share` 设置时间预算和删除保护比例。
+
+## 本体语义编译
+
+选择业务表后，可以让对话模型生成中文名称、英文编码和说明，再通过向量相似度与数据库证据核对候选关系。使用现有的 Spring Boot 服务即可，无需部署 NVIDIA 的 Python 服务或安装 pgvector。
+
+| 入口 | 适合的任务 | 保存方式 |
+| --- | --- | --- |
+| 本体生成 → 分析元数据 | 按键、字段类型和命名规则推导，不调用模型 | 在向导中预览后保存 |
+| 本体生成 → 语义编译 | 从已选表中提取业务对象、属性、关系和多表映射 | 先保存独立任务，再载入向导核对并保存 |
+| 智能建模 | 从自然语言需求出发，可选业务表 | 通过校验后自动保存领域草稿 |
+
+三种方式都由用户手动发布。**编译完成不会修改当前领域的草稿或在线版本。**
+
+### 从选表到发布
+
+1. 管理员在[模型管理](#配置模型)启用对话模型，可选配支持批量输入的向量模型。在已保存的领域中打开「本体生成」，选择一张或多张表。每次最多 50 张表、合计 1500 列。表较多时建议按业务主题分批编译。
+2. 点击「语义编译」，核对模型和数据发送范围。可以输入业务背景，如“人事系统中人员主表与联系方式共用人员编号，人员通过部门编号归属部门”。没有向量模型时可使用规则与对话模型。
+3. 点击「开始编译」。可选择「后台运行」，之后从该领域的「编译任务」重新打开。正在执行的任务可取消，失败后可重试未完成表。任务页展示最近 20 次记录、各表进度、调用耗时、服务商返回的用量及失败原因。
+4. 点击「载入生成方案」，核对对象、属性与关系。重点检查合并来源、目标键、同名对象、样本覆盖不足的关联。相似度仅用于排序。缺少可靠物理依据的关联需人工确认。
+5. 「校验并预览」后点击「保存生成草稿」，确认关系图、实际字段和增量内容，再手动发布。编译基线或表结构变化时需要重新编译，向导内尚未保存的修改不会写回任务。
+
+![保留分析元数据并增加语义编译](docs/screenshots/semantic-tables.png)
+
+![选择对话模型、向量模型和画像授权](docs/screenshots/semantic-config.png)
+
+![真实模型的编译任务与字段画像](docs/screenshots/semantic-job.png)
+
+### 从表结构到对象映射
+
+[语义编译器](backend/src/main/java/io/ontologycatalog/SemanticCompiler.java) 和[证据处理](backend/src/main/java/io/ontologycatalog/SemanticEvidence.java) 参考 [NVIDIA Auto Ontology 的语义编译实现](https://github.com/NVIDIA/auto-ontology/tree/6a8cc681595ec02067079c06321052830f6cf6ab/auto_ontology/semantic)，在 Java 中实现单表提取与跨表复核。[方案生成](backend/src/main/java/io/ontologycatalog/SemanticPlans.java) 将结果适配为与原规则向导共用的 Plan。
+
+- 每批最多处理 40 列。模型输出的物理列按原名匹配，缺列时再请求一次。名称要求包含中文，对象编码采用英文 PascalCase，属性和关系使用 lowerCamelCase。最终列类型、物理键和可选来源由服务器确定。
+- 对名称和可选注释计算向量，在内存中按余弦相似度选出已有对象、属性及类型兼容的目标键。向量只在本次任务内复用。已有物理映射按表和字段识别，保留人工名称及编码。
+- 已声明外键优先。对仍有歧义的引用字段，结合提取出的对象语义、候选键和样本重合情况复核。模型建议与规则冲突、短整数编号偶然重合、缺少样本或样本不能完全匹配时，不自动勾选推断的外键。
+- 扩展表可建议合并到同一对象。两个端点的纯关联表可生成中间表映射，拥有独立键的业务记录可生成关系对象。**编号类型相同不能证明业务身份相同**，合并前请核对键的业务含义。
+
+![六表演示中的多表合并、关系对象和中间表](docs/screenshots/semantic-objects.png)
+
+![人员的中文属性、英文编码、标题属性和物理字段](docs/screenshots/semantic-fields.png)
+
+![六表演示中的候选关系与样本匹配依据](docs/screenshots/semantic-relations.png)
+
+![本地千问与 BGE 编译人员和部门后的预览](docs/screenshots/semantic-real.png)
+
+两表截图来自本地真实模型。六表截图使用可重复的固定模型响应，数据库、任务、向导、草稿和查询均走实际服务。见[20 项验收记录](docs/stage-07-semantic-acceptance.md)。
+
+### 无主键表与数据使用边界
+
+独立对象及合并来源需要受支持的非空单列唯一键，适用的唯一约束也可以。缺少可用键或只有复合主键时，可生成「仅逻辑对象」，用 objectId 表示逻辑标识，保留属性定义，不绑定物理行。纯关联中间表可以没有独立键。样本唯一率达到 95% 只作为候选提示，不能代替数据库约束。
+
+默认读取元数据。业务背景、所选表和字段标识会送入对话模型。匹配已有本体时可使用已有名称与编码，选用向量模型会对相应元数据文本进行向量化。表和字段注释、只读画像及枚举样例须分别开启。画像每表最多读取 1000 行，向对话模型提供非空数、去重数等统计。额外授权后，限低基数状态、类别等枚举列，每列最多发送三个短文本。请先确认注释、背景和枚举值可发送至指定模型。系统不持久化采样行，不执行模型生成的 SQL。
+
+Flyway V19 在 H2 和 PostgreSQL 配置库增加 oc_semantic_job。任务按管理员及领域隔离，持久化选项、元数据快照、统计、候选、模型版本、异常和生成方案。正常停机后未完成任务可手动重试，异常退出后在访问任务时检查 15 分钟心跳超时。重试会复用已提取的对象，重新计算画像、向量和跨表证据。模型配置已变化时应新建任务。
 
 ## 从数据表生成本体
 
@@ -697,7 +751,11 @@ curl -fsS -b "$COOKIE" http://127.0.0.1:8080/api/domains/hr/export.ttl -o hr.ttl
 | GET /generation/tables?source=payroll | 仅检查指定业务连接，省略 source 时汇总可用连接 |
 | GET /generation/tables | 读取可见表、列、注释、键、索引和外键 |
 | POST /domains/{domain}/generation/analyze?expected=N | 传入表名数组，如 `["hr.people","hr.departments"]`，返回可编辑候选数组。新领域 N 为 0 |
-| POST /domains/{domain}/generation/preview?expected=N | 传入 `{"plans":[…]}`，返回模型、增量、警告及预览令牌 |
+| POST /domains/{domain}/generation/semantic?expected=N | 提交已保存领域的编译任务，指定 tables、chat、embedding、instruction、comments、profiling、examples、limit、merge、relations、matchExisting |
+| GET /domains/{domain}/generation/semantic | 当前用户的编译任务历史 |
+| GET /domains/{domain}/generation/semantic/{id} | 查询进度、统计、失败原因与生成方案 |
+| POST /domains/{domain}/generation/semantic/{id}/cancel 或 /retry | 取消或重试未完成表 |
+| POST /domains/{domain}/generation/preview?expected=N | 传入 `{"plans":[…]}`，载入语义任务时同时传 semanticJob，返回模型、增量、警告及预览令牌 |
 | POST /domains/{domain}/generation/draft?expected=N | 提交同一组 plans 和上一步的 token，重新计算并保存草稿。版本冲突返回 409，结果变化需要重新预览 |
 | GET /tables | 读取允许映射的业务表字段 |
 | GET /domains | 列出领域、最新版本与已发布版本 |

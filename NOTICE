@@ -152,3 +152,9 @@ jakartaee/jaf-api - https://github.com/jakartaee/jaf-api
 Copyright (c) 2018 Oracle and/or its affiliates. All rights reserved.
 License - https://github.com/jakartaee/jaf-api/blob/master/LICENSE.md
 —--
+
+NVIDIA/auto-ontology — https://github.com/NVIDIA/auto-ontology
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+Apache License 2.0 — see LICENSE.
+Semantic compilation algorithms adapted to Java and the Ontology Catalog mapping wizard
+from commit 6a8cc681595ec02067079c06321052830f6cf6ab.
